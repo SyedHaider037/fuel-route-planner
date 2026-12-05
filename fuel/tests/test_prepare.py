@@ -121,13 +121,13 @@ def test_add_coordinates_uses_census_then_fallback():
     located, report = add_coordinates(stops, {("saintlouis", "MO"): (38.6, -90.2)}, {("raphine", "VA"): (37.9, -79.2)})
     assert [(s["id"], s["lat"], s["lng"]) for s in located] == [("1", 38.6, -90.2), ("2", 37.9, -79.2)]
     assert (report["census"], report["fallback"]) == (1, 1)
-    assert report["unmatched"] == ["3 C (Nowhere, VA)"]
+    assert [s["id"] for s in report["unmatched"]] == ["3"]
 
 
 def test_command_writes_stops_places_and_report(tmp_path):
     prices, census, fallbacks = tmp_path / "prices.csv", tmp_path / "census.txt", tmp_path / "fallbacks.csv"
     cousubs = tmp_path / "cousubs.txt"
-    out, places_out = tmp_path / "stops.csv", tmp_path / "us_places.csv"
+    out, places_out, unplaced_out = tmp_path / "stops.csv", tmp_path / "us_places.csv", tmp_path / "unplaced.csv"
     with open(prices, "w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=HEADER)
         writer.writeheader()
@@ -139,7 +139,7 @@ def test_command_writes_stops_places_and_report(tmp_path):
     fallbacks.write_text("city,state,lat,lng\nRaphine,VA,37.93,-79.23\n", encoding="utf-8")
     stdout = StringIO()
     call_command("prepare_stops", prices=prices, census=census, cousubs=cousubs, fallbacks=fallbacks, out=out,
-                 places_out=places_out, stdout=stdout)
+                 places_out=places_out, unplaced_out=unplaced_out, stdout=stdout)
 
     with open(out, newline="", encoding="utf-8") as f:
         written = list(csv.DictReader(f))
@@ -153,8 +153,10 @@ def test_command_writes_stops_places_and_report(tmp_path):
     report = stdout.getvalue()
     for expected in ["Rows read:           7", "Non-US rows dropped: 1", "Odd prices flagged:  1",
                      "Duplicates merged:   1", "Census matches:      2", "Fallback matches:    1",
-                     "Unmatched (left out):1", "5 STOP (Lost, TX)", "Located 75.0% of stops"]:
+                     "Unplaced (left out): 1", "5 STOP (Lost, TX)", "Located 75.0% of stops"]:
         assert expected in report
+    with open(unplaced_out, newline="", encoding="utf-8") as f:
+        assert [(r["id"], r["city"], r["state"]) for r in csv.DictReader(f)] == [("5", "Lost", "TX")]
 
 
 def test_command_explains_a_missing_census_file(tmp_path):

@@ -14,6 +14,8 @@ MIN_PRICE, MAX_PRICE = 1.0, 10.0  # dollars per gallon; anything outside is flag
 
 STOP_FIELDS = ["id", "name", "address", "city", "state", "price", "lat", "lng"]
 PLACE_FIELDS = ["name", "state", "lat", "lng"]
+FALLBACK_FIELDS = ["city", "state", "lat", "lng", "label"]
+UNPLACED_FIELDS = ["id", "name", "address", "city", "state", "price"]
 
 GAZETTEER_URL = "https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2026_Gazetteer/"
 CENSUS_PLACES_URL = GAZETTEER_URL + "2026_Gaz_place_national.zip"
@@ -162,8 +164,13 @@ def load_census_places(path: Path) -> dict[tuple[str, str], tuple[float, float]]
     return {key: (lat, lng) for key, (lat, lng, _) in merged.items()}
 
 
+def load_census(places_path: Path, cousubs_path: Path) -> dict[tuple[str, str], tuple[float, float]]:
+    """Places (cities, towns, CDPs) win over county subdivisions (townships) of the same name."""
+    return {**load_census_places(cousubs_path), **load_census_places(places_path)}
+
+
 def load_fallbacks(path: Path) -> dict[tuple[str, str], tuple[float, float]]:
-    """Hand-made city,state,lat,lng rows for towns the Census file does not name."""
+    """city,state,lat,lng rows (geocoded once, see geocode_unplaced) for towns the Census files do not name."""
     if not path.exists():
         return {}
     with open(path, newline="", encoding="utf-8") as f:
@@ -183,7 +190,7 @@ def add_coordinates(stops: list[dict], places: dict, fallbacks: dict) -> tuple[l
         elif key in fallbacks:
             point, source = fallbacks[key], "fallback"
         else:
-            report["unmatched"].append(f'{stop["id"]} {stop["name"]} ({stop["city"]}, {stop["state"]})')
+            report["unmatched"].append(stop)
             continue
         report[source] += 1
         located.append({**stop, "lat": round(point[0], 6), "lng": round(point[1], 6)})
@@ -198,3 +205,13 @@ def write_places(path: Path, places: dict, fallbacks: dict) -> None:
         writer.writerow(PLACE_FIELDS)
         for (name, state), (lat, lng) in sorted(merged.items(), key=lambda item: (item[0][1], item[0][0])):
             writer.writerow([name, state, round(lat, 6), round(lng, 6)])
+
+
+def unplaced_towns(stops: list[dict], places: dict, fallbacks: dict) -> list[tuple[str, str]]:
+    """Distinct (city, state) of stops that neither the Census files nor the fallbacks place, in first-seen order."""
+    towns: dict[tuple[str, str], tuple[str, str]] = {}
+    for stop in stops:
+        key = (normalize_place(stop["city"]), stop["state"])
+        if key not in places and key not in fallbacks:
+            towns.setdefault(key, (stop["city"], stop["state"]))
+    return list(towns.values())
