@@ -3,7 +3,7 @@
 ## Assumptions
 - **A1.** The truck starts with a full tank (500 miles of fuel). That fuel is not charged. A setting, `START_TANK_FREE` (default `true`), turns this off: when it is `false`, the truck starts empty and buys its first fuel at the start, priced at the first stop on the route.
 - **A2.** The truck arrives at the finish with an empty tank. Fuel is bought only for the miles it has to drive.
-- **A3.** A stop's position is its city's position: the centre point (internal point) of its city in the US Census Gazetteer places file. The street address and exit are not used.
+- **A3.** **Every stop position is the centre of its town, not the stop's exact address or highway exit.** The centre comes from the internal point of the town in the 2026 US Census Gazetteer places file. If that file has no match, it comes from the county-subdivisions file (townships), and after that from a one-time OpenRouteService geocoding result for the town (F15). The street address and exit are not used.
 - **A4.** The route is fixed: it is the one route OpenRouteService returns for a truck (`driving-hgv`). The detour from the route to a stop is ignored.
 - **A5.** Prices are the ones in `data/fuel_prices.csv` and do not change during a trip.
 - **A6.** Range and fuel economy are settings: `FUEL_RANGE_MILES = 500` and `FUEL_MPG = 10`.
@@ -60,14 +60,18 @@
 | The API key is missing, or anything unexpected | 500 | `INTERNAL_ERROR` (logged, with no details in the response) |
 
 ### Data preparation
-- **F13.** A management command, `prepare_stops`, turns `data/fuel_prices.csv` plus the Census places file into `data/stops.csv` (one row per clean stop, with coordinates) and `data/us_places.csv` (city, state, lat, lng, used for F3). Both output files are committed, so the API never needs the command to run.
+- **F13.** A management command, `prepare_stops`, turns `data/fuel_prices.csv`, the two Census files and `data/fallback_places.csv` into three files: `data/stops.csv` (one row per placed stop, with town-centre coordinates), `data/us_places.csv` (town, state, lat, lng, used for F3) and `data/unplaced_stops.csv`. All three are committed, so the API never needs the command to run.
 - **F14.** Cleaning:
   - Trim names, addresses and cities, and collapse repeated spaces. Upper-case state codes.
   - Two rows are the same stop if they have the same OPIS ID, or the same normalised address, city and state. Keep the lowest price.
   - Flag a price that is not a number, or is outside $1.00–$10.00 per gallon. Flagged rows are left out of `stops.csv`.
   - Drop rows whose state is not a US state or DC.
-- **F15.** Coordinates are matched on normalised city plus state. Normalising lowercases, removes punctuation, expands `St`, `Ft` and `Mt` to `Saint`, `Fort` and `Mount`, and drops Census type words (city, town, village, borough, CDP). Cities that do not match are looked up in a short hand-made list, `data/city_fallbacks.csv`. Stops still unmatched are left out.
-- **F16.** The command prints a report: rows read, duplicates removed, prices flagged, non-US rows dropped, matched, from fallback, and unmatched (with names). At least 98% of the clean stops must get coordinates.
+- **F15.** Towns are matched on normalised name plus state:
+  - Normalising lowercases, removes punctuation and spaces, expands `St`, `Ft` and `Mt` to `Saint`, `Fort` and `Mount`, and drops Census type words (city, town, village, borough, CDP, township, CCD and so on).
+  - The sources are tried in order: Census places, then Census county subdivisions, then `data/fallback_places.csv`.
+  - The fallback file was made once by the `geocode_unplaced` command, with one OpenRouteService (Pelias) call per town and a short pause between calls. It accepts only town-level US results in the stop's own state whose name starts with the town asked for, and it stops on a rate limit or any error. The file is committed, so the run never has to repeat.
+  - Stops that are still unplaced are written to `data/unplaced_stops.csv` and left out.
+- **F16.** The command prints a report: rows read, non-US rows dropped, prices flagged, duplicates merged, Census matches, fallback matches, and unplaced stops (with names). The target is about 100% of clean stops placed at town-centre level. The 2026 run places 99.8% (6,220 of 6,230), and the 10 it cannot place are listed in `data/unplaced_stops.csv`.
 
 ## Non-functional requirements
 - **N1. Map API budget:** at most 3 OpenRouteService calls per request (2 geocodes and 1 directions call). With "City, ST" input it is exactly 1, and a cached request makes 0.
@@ -81,7 +85,7 @@
 
 ## Test requirements
 - **T1.** All tests run offline: OpenRouteService is mocked and no API key is needed.
-- **T2. Data preparation:** a small CSV fixture covers trimming, both duplicate rules, keeping the lowest price, odd-price flagging, non-US rows, name normalisation, and the fallback list.
+- **T2. Data preparation:** a small CSV fixture covers trimming, both duplicate rules, keeping the lowest price, odd-price flagging, non-US rows, name normalisation, both Census files, the fallback file and the unplaced list. The geocoding command is tested with HTTP mocked: the state rule, the name rule, and stopping on a rate limit and resuming.
 - **T3. Stop index:** a synthetic route checks the corridor filter, the mile marker of each stop, and the order of the stops.
 - **T4. Fuel planner:** hand-calculated cases cover a trip under the range (no stops), a cheaper stop ahead (buy just enough), no cheaper stop ahead (fill up), a gap longer than the range (error), `START_TANK_FREE` off, and the invariants: fuel stays between 0 and the range, total = the sum of the stop costs, and gallons bought = (distance − free starting fuel) / mpg.
 - **T5. Route client:** request shape, call count for "City, ST" input (1 call), cache hit (0 calls), timeout, HTTP error, no-route response, and malformed JSON.

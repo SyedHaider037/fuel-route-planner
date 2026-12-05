@@ -4,9 +4,13 @@
 
 ```
                          offline, once
-  fuel_prices.csv ─┐
-  Census places ───┼─► prepare_stops ─► data/stops.csv     (clean stops + lat/lng)
-  city_fallbacks ──┘                 └► data/us_places.csv (city, state, lat, lng)
+  fuel_prices.csv ───────┐
+  Census places ─────────┤
+  Census county subdivs ─┼─► prepare_stops ─► data/stops.csv          (placed stops + town-centre lat/lng)
+  fallback_places.csv ───┘                 ├► data/us_places.csv      (town, state, lat, lng)
+                                           └► data/unplaced_stops.csv (left out, for review)
+
+  fallback_places.csv was made once by geocode_unplaced (1 ORS geocode per town) and is committed.
 
                          per request
   POST /api/route/ {start, finish}
@@ -29,7 +33,8 @@ Django project `config`, one app `fuel`.
 
 | Component | Where | What it does |
 |-----------|-------|--------------|
-| Data preparation command | `fuel/management/commands/prepare_stops.py` | Cleans the price list, adds coordinates, and writes `data/stops.csv` and `data/us_places.csv`. Prints a report. Runs offline. |
+| Data preparation command | `fuel/management/commands/prepare_stops.py` | Cleans the price list, adds town-centre coordinates, writes `data/stops.csv`, `data/us_places.csv` and `data/unplaced_stops.csv`, and prints a report. Runs offline. |
+| One-time geocoder | `fuel/management/commands/geocode_unplaced.py` | Geocodes, once, the towns no Census file names, into `data/fallback_places.csv`. Already run; its output is committed. |
 | Stop index | `fuel/stops.py` | Loads `stops.csv` once per process into numpy arrays. Given the route line, it returns the stops within the corridor, each with its mile marker. |
 | Route client | `fuel/ors.py` | Resolves locations (local places table first, then ORS geocoding) and makes the directions call. Has timeouts and caching, and turns every failure into a typed error. |
 | Fuel planner | `fuel/planner.py` | A pure function: (stops with miles, route distance, settings) → purchases and total. It imports nothing from Django. |
@@ -44,12 +49,19 @@ Django project `config`, one app `fuel`.
 4. **US only:** keep the 50 states and DC.
 5. **Coordinates:** see the next section. Stops with no match are reported and left out.
 
-## Coordinates: once, offline, from the Census places file
+## Coordinates: town centres, added once, offline
 
-- **Source:** the US Census Gazetteer places file (2026 national file `2026_Gaz_place_national.txt`, pipe-delimited, public domain). The columns used are `USPS` (state), `NAME`, `ALAND`, `INTPTLAT` and `INTPTLONG`. The raw file goes in `data/raw/`, which git ignores, and the README gives the download link.
-- **Matching:** on normalised (city, state). Lowercase, remove punctuation, expand `st`, `ft` and `mt` to `saint`, `fort` and `mount`, and drop Census type words (city, town, village, borough, CDP). If two places in one state normalise to the same name, keep the one with the larger land area.
-- **Fallback:** `data/city_fallbacks.csv` is a short, hand-made list (`city,state,lat,lng`) for the truck-stop towns the Census file does not name, such as unincorporated places. It is checked after the Census match.
-- **Why offline:** geocoding 8,000 addresses through a free API would take thousands of calls and break free-tier limits, and the results would change from run to run. The Census file is free and has no rate limits, and the output is the same every time. The output is committed, so the API never needs the raw file.
+**Every stop position is the centre of its town, not the stop's exact address or exit.** The OPIS file has no coordinates, and its addresses ("I-44, EXIT 283 & US-69") cannot be geocoded reliably.
+
+- **Sources, in order:**
+  1. **Census places:** the 2026 Gazetteer places file (`2026_Gaz_place_national.txt`).
+  2. **Census county subdivisions:** the 2026 Gazetteer file `2026_Gaz_cousubs_national.txt`, which covers townships and New England towns such as Edison NJ and Wrentham MA. A place wins over a subdivision with the same name.
+  3. **Fallback places:** `data/fallback_places.csv`, for small unincorporated towns such as Raphine VA and Jean NV.
+- **Census files:** both are pipe-delimited and public domain. The columns used are `USPS` (state), `NAME`, `ALAND`, `INTPTLAT` and `INTPTLONG`. The raw files go in `data/raw/`, which git ignores, and the README gives the download links.
+- **Matching:** on normalised (town, state). Lowercase, remove punctuation and spaces, expand `st`, `ft` and `mt` to `saint`, `fort` and `mount`, and drop Census type words (city, town, village, borough, CDP, township, CCD and so on). If two places in one state normalise to the same name, keep the one with the larger land area. A few aliases cover names such as "Boise City" (Boise), "Town of Pecos" (Pecos) and "Nashville-Davidson" (Nashville).
+- **Fallback file:** made once by `geocode_unplaced`, with one OpenRouteService Pelias call per town, a pause between calls, and a stop on a rate limit or error. It keeps only town-level US results in the stop's own state, whose name starts with the town asked for (this rejected "Des Arc" for Bois D Arc). Each row keeps the geocoder's label so it can be checked.
+- **Coverage:** Census places alone give 95.6%, adding county subdivisions gives 97.4%, and the fallback file brings it to **99.8%** (6,220 of 6,230 clean stops). The 10 left are listed in `data/unplaced_stops.csv`.
+- **Why offline:** geocoding 6,000 addresses through a free API would take thousands of calls and break free-tier limits, and the results would change from run to run. The Census files are free and have no rate limits, and only 127 towns needed the geocoder. Everything is committed, so the API never needs the raw files or the geocoder for stops.
 - **Cost:** a position is the town's centre point, not the exit. That can be a few miles from the interstate, so the corridor (10 miles, a setting) is set wide enough to catch these stops.
 
 ## Finding stops near the route (stop index)
@@ -105,6 +117,6 @@ Dijkstra chooses a path through a graph. Here there is no path to choose: OpenRo
 
 ## Risks
 
-- **Coarse positions:** town centre points can put a stop just inside or just outside the corridor.
+- **Coarse positions:** every stop sits at its town centre. That can put a stop just inside or just outside the corridor. County subdivisions, used only when no Census place matches, can be large, so their centre may be farther from the stop.
 - **ORS free tier:** the daily quota and the maximum route length for trucks have not been checked. Caching and the 1-call design lower the risk.
 - **Response size:** a coast-to-coast geometry can be more than 10k points. If the response is slow, simplify the geometry before returning it.
