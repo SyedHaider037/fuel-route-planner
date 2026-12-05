@@ -15,7 +15,8 @@ def response(status=200, features=()):
     return resp
 
 
-def town(state, lng, lat, label="x"):
+def town(state, lng, lat, label=None):
+    label = label or {"VA": "Raphine, VA, USA"}.get(state, f"Elsewhere, {state}, USA")
     return {"geometry": {"coordinates": [lng, lat]}, "properties": {"region_a": state, "label": label}}
 
 
@@ -69,7 +70,8 @@ def test_stops_on_rate_limit_keeps_results_and_resumes(sources):
             run(sources)
     assert read(sources["fallbacks"]) == [("Raphine", "VA", "37.93", "-79.23")]
 
-    with mock.patch("fuel.ors.requests.get", return_value=response(features=[town("VA", -77.45, 37.85)])) as get:
+    with mock.patch("fuel.ors.requests.get",
+                    return_value=response(features=[town("VA", -77.45, 37.85, "Doswell, VA, USA")])) as get:
         run(sources)
     assert get.call_count == 1  # only Doswell is left
     assert read(sources["fallbacks"])[-1] == ("Doswell", "VA", "37.85", "-77.45")
@@ -79,3 +81,24 @@ def test_stops_on_rate_limit_keeps_results_and_resumes(sources):
 def test_needs_an_api_key(sources):
     with pytest.raises(CommandError, match="ORS_API_KEY is not set"):
         run(sources)
+
+
+@pytest.mark.parametrize("city, label, ok", [
+    ("Pryor", "Pryor Creek, OK, USA", True),
+    ("Ellabell", "Ellabelle, GA, USA", True),
+    ("St Louis", "Saint Louis, MO, USA", True),
+    ("Bois D Arc", "Des Arc, MO, USA", False),
+    ("Sawyer", "K. I. Sawyer, MI, USA", False),
+])
+def test_same_town(city, label, ok):
+    from fuel.management.commands.geocode_unplaced import same_town
+    assert same_town(city, label) is ok
+
+
+@override_settings(ORS_API_KEY="test-key")
+def test_skips_a_result_with_another_town_name(sources):
+    replies = [response(features=[town("VA", -78.0, 37.0, "Other Place, VA, USA"), town("VA", -79.23, 37.93)]),
+               response(features=[])]
+    with mock.patch("fuel.ors.requests.get", side_effect=replies):
+        run(sources)
+    assert read(sources["fallbacks"]) == [("Raphine", "VA", "37.93", "-79.23")]

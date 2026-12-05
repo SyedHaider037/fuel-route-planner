@@ -11,7 +11,7 @@ import time
 from django.core.management.base import BaseCommand, CommandError
 
 from fuel.ors import OrsError, geocode_search
-from fuel.prepare import FALLBACK_FIELDS, clean_stops, load_fallbacks, read_price_rows, unplaced_towns
+from fuel.prepare import FALLBACK_FIELDS, clean_stops, load_fallbacks, normalize_place, read_price_rows, unplaced_towns
 
 from ._shared import add_source_arguments, load_census_or_explain
 
@@ -19,16 +19,24 @@ from ._shared import add_source_arguments, load_census_or_explain
 TOWN_LAYERS = "locality,localadmin,neighbourhood,borough"
 
 
+def same_town(city: str, label: str) -> bool:
+    """
+    The result's name must start with the name asked for: "Pryor Creek" for "Pryor" and "Ellabelle" for "Ellabell"
+    pass, but "Des Arc" for "Bois D Arc" and "K. I. Sawyer" for "Sawyer" (the wrong end of the state) do not.
+    """
+    return normalize_place(label.split(",")[0]).startswith(normalize_place(city))
+
+
 def find_town(city: str, state: str) -> dict | None:
-    """The first US town result in the stop's own state, or None."""
+    """The first US town result in the stop's own state with a matching name, or None."""
     features = geocode_search(f"{city}, {state}", **{"boundary.country": "USA", "layers": TOWN_LAYERS, "size": 5})
     for feature in features:
         props = feature.get("properties") or {}
         coords = (feature.get("geometry") or {}).get("coordinates") or []
-        if (props.get("region_a") or "").upper() == state and len(coords) == 2:
+        label = props.get("label", "")
+        if (props.get("region_a") or "").upper() == state and same_town(city, label) and len(coords) == 2:
             lng, lat = coords
-            return {"city": city, "state": state, "lat": round(lat, 6), "lng": round(lng, 6),
-                    "label": props.get("label", "")}
+            return {"city": city, "state": state, "lat": round(lat, 6), "lng": round(lng, 6), "label": label}
     return None
 
 
