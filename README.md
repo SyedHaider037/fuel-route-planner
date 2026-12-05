@@ -1,5 +1,7 @@
 # Fuel Route Planner API
 
+[![CI](https://github.com/SyedHaider037/spotter-fuel-route/actions/workflows/ci.yml/badge.svg)](https://github.com/SyedHaider037/spotter-fuel-route/actions/workflows/ci.yml)
+
 A Django REST API that takes a start and a finish location in the USA and returns:
 
 1. **the route**, as a GeoJSON line ready to draw on a map (plus a link to a map page that draws it);
@@ -57,7 +59,7 @@ POST /api/route/ {"start": "New York, NY", "finish": "Los Angeles, CA"}
 Requirements: Python 3.12 or newer (developed on 3.14). An OpenRouteService key is optional (see the quick start).
 
 ```cmd
-git clone <repo-url> spotter-fuel-route
+git clone https://github.com/SyedHaider037/spotter-fuel-route.git spotter-fuel-route
 cd spotter-fuel-route
 py -m venv .venv
 .venv\Scripts\activate
