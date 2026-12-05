@@ -1,0 +1,274 @@
+{
+  "info": {
+    "name": "Fuel Route Planner",
+    "description": "POST /api/route/ returns the truck route, the cheapest fuel stops along it and the total fuel cost. Start the server first (see README), then run the collection.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://127.0.0.1:8000"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Successful trip (New York to Los Angeles)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+              "const body = pm.response.json();",
+              "pm.test(\"has the route line\", () => pm.expect(body.route.geometry.type).to.eql(\"LineString\"));",
+              "pm.test(\"has fuel stops in mile order\", () => {",
+              "    pm.expect(body.fuel_stops).to.not.be.empty;",
+              "    const miles = body.fuel_stops.map(s => s.mile);",
+              "    pm.expect(miles).to.eql([...miles].sort((a, b) => a - b));",
+              "});",
+              "pm.test(\"total cost is the sum of the stop costs\", () => {",
+              "    const sum = body.fuel_stops.reduce((total, s) => total + s.cost, 0);",
+              "    pm.expect(body.total_fuel_cost).to.be.closeTo(sum, 0.005);",
+              "});",
+              "pm.test(\"gallons cover the miles beyond the free full tank\", () => {",
+              "    const a = body.assumptions;",
+              "    const expected = (body.route.distance_miles - (a.start_tank_free ? a.range_miles : 0)) / a.mpg;",
+              "    pm.expect(body.total_gallons).to.be.closeTo(expected, 0.1);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"start\": \"New York, NY\",\n  \"finish\": \"Los Angeles, CA\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base_url}}/api/route/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "route",
+            ""
+          ]
+        },
+        "description": "City, ST input is resolved locally, so this makes one OpenRouteService call."
+      }
+    },
+    {
+      "name": "2. Same trip again (cached)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+              "const body = pm.response.json();",
+              "pm.test(\"has the route line\", () => pm.expect(body.route.geometry.type).to.eql(\"LineString\"));",
+              "pm.test(\"has fuel stops in mile order\", () => {",
+              "    pm.expect(body.fuel_stops).to.not.be.empty;",
+              "    const miles = body.fuel_stops.map(s => s.mile);",
+              "    pm.expect(miles).to.eql([...miles].sort((a, b) => a - b));",
+              "});",
+              "pm.test(\"total cost is the sum of the stop costs\", () => {",
+              "    const sum = body.fuel_stops.reduce((total, s) => total + s.cost, 0);",
+              "    pm.expect(body.total_fuel_cost).to.be.closeTo(sum, 0.005);",
+              "});",
+              "pm.test(\"gallons cover the miles beyond the free full tank\", () => {",
+              "    const a = body.assumptions;",
+              "    const expected = (body.route.distance_miles - (a.start_tank_free ? a.range_miles : 0)) / a.mpg;",
+              "    pm.expect(body.total_gallons).to.be.closeTo(expected, 0.1);",
+              "});",
+              "pm.test(\"served from the cache (fast)\", () => pm.expect(pm.response.responseTime).to.be.below(500));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"start\": \"New York, NY\",\n  \"finish\": \"Los Angeles, CA\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base_url}}/api/route/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "route",
+            ""
+          ]
+        },
+        "description": "Run after request 1: the route is cached for 24 hours, so no OpenRouteService call is made."
+      }
+    },
+    {
+      "name": "3. Location not found",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status is 422\", () => pm.response.to.have.status(422));",
+              "pm.test(\"error code is LOCATION_NOT_FOUND\", () => pm.expect(pm.response.json().error.code).to.eql(\"LOCATION_NOT_FOUND\"));",
+              "pm.test(\"error has a message\", () => pm.expect(pm.response.json().error.message).to.be.a(\"string\").and.not.empty);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"start\": \"Qwxyzzz Nowhere\",\n  \"finish\": \"Dallas, TX\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base_url}}/api/route/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "route",
+            ""
+          ]
+        },
+        "description": "Free text the geocoder cannot place in the USA."
+      }
+    },
+    {
+      "name": "4. No route (Honolulu to Dallas)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status is 422\", () => pm.response.to.have.status(422));",
+              "pm.test(\"error code is NO_ROUTE\", () => pm.expect(pm.response.json().error.code).to.eql(\"NO_ROUTE\"));",
+              "pm.test(\"error has a message\", () => pm.expect(pm.response.json().error.message).to.be.a(\"string\").and.not.empty);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"start\": \"Honolulu, HI\",\n  \"finish\": \"Dallas, TX\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base_url}}/api/route/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "route",
+            ""
+          ]
+        },
+        "description": "There is no truck route from Hawaii to the mainland."
+      }
+    },
+    {
+      "name": "5. Missing field",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status is 400\", () => pm.response.to.have.status(400));",
+              "pm.test(\"error code is INVALID_REQUEST\", () => pm.expect(pm.response.json().error.code).to.eql(\"INVALID_REQUEST\"));",
+              "pm.test(\"error has a message\", () => pm.expect(pm.response.json().error.message).to.be.a(\"string\").and.not.empty);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"start\": \"Chicago, IL\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base_url}}/api/route/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "route",
+            ""
+          ]
+        },
+        "description": "'finish' is missing, so the request is refused before any OpenRouteService call."
+      }
+    }
+  ]
+}
