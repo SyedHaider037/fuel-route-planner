@@ -1,7 +1,11 @@
 from __future__ import annotations
 
 import logging
+from urllib.parse import urlencode
 
+from django.shortcuts import render
+from django.urls import reverse
+from django.views.decorators.http import require_GET
 from rest_framework import status
 from rest_framework.decorators import api_view, parser_classes
 from rest_framework.exceptions import APIException
@@ -47,7 +51,9 @@ def route(request: Request) -> Response:
         if not isinstance(request.data, dict):
             raise InvalidRequest("Request body must be a JSON object.")
         start, finish = _location(request.data, "start"), _location(request.data, "finish")
-        return Response(plan_trip(start, finish))
+        body = plan_trip(start, finish)
+        body["map_url"] = request.build_absolute_uri(reverse("map") + "?" + urlencode({"start": start, "finish": finish}))
+        return Response(body)
     except (InvalidRequest, SamePlace) as exc:
         return error(status.HTTP_400_BAD_REQUEST, "INVALID_REQUEST", str(exc))
     except LocationNotFound as exc:
@@ -70,3 +76,9 @@ def route(request: Request) -> Response:
     except Exception:
         logger.exception("Unexpected error while planning a route")
         return error(status.HTTP_500_INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", "Unexpected server error.")
+
+
+@require_GET
+def map_page(request):
+    """GET /: a Leaflet page that calls the API and draws the route, the fuel stops and the total."""
+    return render(request, "fuel/map.html")

@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fuel Route Planner</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 15px/1.45 system-ui, sans-serif; color: #1f2933; display: grid;
+           grid-template-columns: minmax(300px, 380px) 1fr; height: 100vh; }
+    aside { padding: 16px; overflow-y: auto; border-right: 1px solid #d9dee3; }
+    h1 { font-size: 18px; margin: 0 0 12px; }
+    label { display: block; font-weight: 600; margin-top: 10px; }
+    input { width: 100%; padding: 8px; font: inherit; border: 1px solid #9aa5b1; border-radius: 4px; }
+    button { margin-top: 12px; width: 100%; padding: 10px; font: inherit; font-weight: 600; color: #fff;
+             background: #1d4ed8; border: 0; border-radius: 4px; cursor: pointer; }
+    button:disabled { background: #7b8794; cursor: wait; }
+    #status { margin: 12px 0; min-height: 1.4em; }
+    #status.error { color: #b91c1c; font-weight: 600; }
+    .totals { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+    .totals div { background: #f1f5f9; padding: 8px; border-radius: 4px; }
+    .totals strong { display: block; font-size: 18px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 4px; border-bottom: 1px solid #e4e7eb; vertical-align: top; }
+    td.num { text-align: right; white-space: nowrap; }
+    .note { color: #52606d; font-size: 12px; margin-top: 12px; }
+    #map { height: 100vh; }
+    @media (max-width: 720px) { body { grid-template-columns: 1fr; height: auto; }
+                                #map { height: 60vh; } aside { border-right: 0; } }
+  </style>
+</head>
+<body>
+  <aside>
+    <h1>Fuel Route Planner</h1>
+    <form id="trip">
+      <label for="start">Start</label>
+      <input id="start" name="start" required maxlength="200" placeholder="New York, NY">
+      <label for="finish">Finish</label>
+      <input id="finish" name="finish" required maxlength="200" placeholder="Los Angeles, CA">
+      <button id="go" type="submit">Plan fuel stops</button>
+    </form>
+    <p id="status" role="status" aria-live="polite"></p>
+    <section id="result" hidden>
+      <div class="totals">
+        <div>Total fuel cost<strong id="cost"></strong></div>
+        <div>Fuel bought<strong id="gallons"></strong></div>
+        <div>Distance<strong id="miles"></strong></div>
+        <div>Fuel stops<strong id="count"></strong></div>
+      </div>
+      <table>
+        <thead><tr><th>Mile</th><th>Stop</th><th class="num">$/gal</th><th class="num">Gal</th><th class="num">Cost</th></tr></thead>
+        <tbody id="stops"></tbody>
+      </table>
+      <p class="note" id="assumptions"></p>
+    </section>
+  </aside>
+  <div id="map" role="region" aria-label="Route map"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+          integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script>
+    // All text from the API is set with textContent, never as HTML.
+    const $ = (id) => document.getElementById(id);
+    const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+    const map = L.map("map").setView([39.5, -98.35], 4);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 18, attribution: "&copy; OpenStreetMap contributors",
+      // OSM's tile policy needs a Referer; Django's same-origin referrer policy would send none.
+      referrerPolicy: "strict-origin-when-cross-origin",
+    }).addTo(map);
+    const layer = L.layerGroup().addTo(map);
+
+    function el(tag, text, className) {
+      const node = document.createElement(tag);
+      if (text !== undefined) node.textContent = text;
+      if (className) node.className = className;
+      return node;
+    }
+
+    function popup(lines) {
+      const box = el("div");
+      lines.forEach((line, i) => box.append(i === 0 ? el("strong", line) : el("div", line)));
+      return box;
+    }
+
+    function show(data) {
+      layer.clearLayers();
+      const line = L.geoJSON(data.route.geometry, { style: { color: "#1d4ed8", weight: 4 } }).addTo(layer);
+      map.fitBounds(line.getBounds(), { padding: [20, 20] });
+      for (const [place, label] of [[data.start, "Start"], [data.finish, "Finish"]]) {
+        L.circleMarker([place.lat, place.lng], { radius: 8, color: "#111827", fillColor: "#fff", fillOpacity: 1 })
+          .bindPopup(popup([label, place.query])).addTo(layer);
+      }
+      const rows = $("stops");
+      rows.replaceChildren();
+      data.fuel_stops.forEach((s, i) => {
+        const where = s.city ? `${s.city}, ${s.state}` : "At the start";
+        L.marker([s.lat, s.lng], { title: `${i + 1}. ${s.name}` })
+          .bindPopup(popup([`${i + 1}. ${s.name}`, s.address || "", where, `Mile ${s.mile}`,
+                            `${money.format(s.price_per_gallon)}/gal x ${s.gallons} gal = ${money.format(s.cost)}`]))
+          .addTo(layer);
+        const row = el("tr");
+        const stop = el("td"); stop.append(el("div", s.name), el("div", where, "note"));
+        row.append(el("td", s.mile), stop, el("td", s.price_per_gallon.toFixed(3), "num"),
+                   el("td", s.gallons, "num"), el("td", money.format(s.cost), "num"));
+        rows.append(row);
+      });
+      $("cost").textContent = money.format(data.total_fuel_cost);
+      $("gallons").textContent = `${data.total_gallons} gal`;
+      $("miles").textContent = `${data.route.distance_miles} mi`;
+      $("count").textContent = data.fuel_stops.length;
+      const a = data.assumptions;
+      $("assumptions").textContent = `Assumes a ${a.range_miles}-mile range at ${a.mpg} mpg, ` +
+        (a.start_tank_free ? "starting with a full tank that is not charged. " : "starting empty. ") +
+        "Stop positions are town centres, not exact addresses.";
+      $("result").hidden = false;
+    }
+
+    async function plan(start, finish) {
+      const status = $("status");
+      status.className = ""; status.textContent = "Planning the route...";
+      $("go").disabled = true;
+      try {
+        const resp = await fetch("{% url 'route' %}", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ start, finish }),
+        });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.error ? data.error.message : `HTTP ${resp.status}`);
+        show(data);
+        status.textContent = "";
+      } catch (err) {
+        status.className = "error"; status.textContent = err.message;
+      } finally {
+        $("go").disabled = false;
+      }
+    }
+
+    $("trip").addEventListener("submit", (event) => {
+      event.preventDefault();
+      const start = $("start").value.trim(), finish = $("finish").value.trim();
+      history.replaceState(null, "", `?${new URLSearchParams({ start, finish })}`);
+      plan(start, finish);
+    });
+
+    const params = new URLSearchParams(location.search);
+    if (params.get("start") && params.get("finish")) {
+      $("start").value = params.get("start");
+      $("finish").value = params.get("finish");
+      plan(params.get("start"), params.get("finish"));
+    }
+  </script>
+</body>
+</html>

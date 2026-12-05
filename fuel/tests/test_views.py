@@ -30,7 +30,9 @@ def test_happy_path_returns_the_full_response(client, ors_call):
     response = post(client, {"start": "Amarillo, TX", "finish": "Memphis, TN"})
     assert response.status_code == 200
     body = response.json()
-    assert set(body) == {"start", "finish", "route", "fuel_stops", "total_gallons", "total_fuel_cost", "assumptions"}
+    assert set(body) == {"start", "finish", "route", "fuel_stops", "total_gallons", "total_fuel_cost", "assumptions",
+                         "map_url"}
+    assert body["map_url"] == "http://testserver/?start=Amarillo%2C+TX&finish=Memphis%2C+TN"
     assert set(body["start"]) == {"query", "lat", "lng"}
     assert set(body["route"]) == {"distance_miles", "geometry"}
     assert body["route"]["geometry"]["coordinates"] == [[-100.0, 35.0], [-90.0, 35.0]]
@@ -145,3 +147,15 @@ def test_unexpected_error_is_a_logged_500(client, ors_call, caplog):
     assert response.json()["error"] == {"code": "INTERNAL_ERROR", "message": "Unexpected server error."}
     assert "secret detail" not in response.content.decode()
     assert "Unexpected error while planning a route" in caplog.text
+
+
+def test_map_page(client):
+    response = client.get("/")
+    assert response.status_code == 200
+    page = response.content.decode()
+    assert 'id="map"' in page and 'fetch("/api/route/"' in page
+    assert "sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" in page  # Leaflet pinned with integrity
+
+
+def test_map_page_is_get_only(client):
+    assert client.post("/").status_code == 405
