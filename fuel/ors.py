@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass
 
 import requests
 from django.conf import settings
+from django.core.cache import cache
 
 ORS_API_BASE = "https://api.heigit.org"
 GEOCODE_URL = f"{ORS_API_BASE}/pelias/v1/search"
@@ -15,6 +17,7 @@ METERS_PER_MILE = 1609.344
 # ORS error codes that mean "no route for these points" rather than a service failure: 2004 the route is longer
 # than the 6,000 km limit, 2009 no route found, 2010 a point is too far from any road.
 NO_ROUTE_CODES = {2004, 2009, 2010}
+CACHE_SECONDS = 24 * 60 * 60  # successful answers only; failures are never cached
 
 
 class OrsError(RuntimeError):
@@ -89,17 +92,35 @@ def geocode_search(text: str, **params) -> list[dict]:
     return _send("GET", GEOCODE_URL, "Geocoding", params={"text": text, **params}).get("features") or []
 
 
+def _cache_key(kind: str, value: str) -> str:
+    return f"ors:{kind}:" + hashlib.sha256(value.encode()).hexdigest()
+
+
 def geocode(text: str) -> Location:
-    """Free text to a point in the USA (one call)."""
-    features = geocode_search(text, **{"boundary.country": "USA", "size": 1})
-    coords = ((features[0].get("geometry") or {}).get("coordinates") or []) if features else []
-    if len(coords) != 2:
-        raise LocationNotFound(f"Could not find {text!r} in the USA.")
-    return Location(query=text, lat=float(coords[1]), lng=float(coords[0]))
+    """Free text to a point in the USA (one call, or none if cached)."""
+    key = _cache_key("geocode", " ".join(text.lower().split()))
+    point = cache.get(key)
+    if point is None:
+        features = geocode_search(text, **{"boundary.country": "USA", "size": 1})
+        coords = ((features[0].get("geometry") or {}).get("coordinates") or []) if features else []
+        if len(coords) != 2:
+            raise LocationNotFound(f"Could not find {text!r} in the USA.")
+        point = (float(coords[1]), float(coords[0]))
+        cache.set(key, point, CACHE_SECONDS)
+    return Location(query=text, lat=point[0], lng=point[1])
 
 
 def directions(start: Location, finish: Location) -> Route:
-    """One driving-hgv directions call; the route line as GeoJSON coordinates and its length in miles."""
+    """One driving-hgv directions call (none if cached): the route line as GeoJSON coordinates and its miles."""
+    key = _cache_key("route", f"{start.lng:.4f},{start.lat:.4f};{finish.lng:.4f},{finish.lat:.4f}")
+    route = cache.get(key)
+    if route is None:
+        route = _fetch_route(start, finish)
+        cache.set(key, route, CACHE_SECONDS)
+    return route
+
+
+def _fetch_route(start: Location, finish: Location) -> Route:
     body = _send(
         "POST",
         DIRECTIONS_URL,

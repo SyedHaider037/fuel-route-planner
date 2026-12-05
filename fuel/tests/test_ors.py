@@ -104,3 +104,35 @@ def test_geocode_not_found():
     with mock.patch.object(ors.requests, "request", return_value=reply(body={"features": []})):
         with pytest.raises(LocationNotFound):
             ors.geocode("Atlantis")
+
+
+def test_a_repeated_route_is_served_from_the_cache():
+    with mock.patch.object(ors.requests, "request", return_value=reply(body=route_body())) as call:
+        first = ors.directions(CHICAGO, DALLAS)
+        second = ors.directions(Location("Chicago", 41.880001, -87.630001), DALLAS)  # same to 4 decimals
+    assert call.call_count == 1
+    assert second == first
+
+
+def test_a_different_route_is_not_served_from_the_cache():
+    with mock.patch.object(ors.requests, "request", return_value=reply(body=route_body())) as call:
+        ors.directions(CHICAGO, DALLAS)
+        ors.directions(DALLAS, CHICAGO)
+    assert call.call_count == 2
+
+
+def test_failures_are_not_cached():
+    with mock.patch.object(ors.requests, "request", side_effect=[reply(500, {}), reply(body=route_body())]) as call:
+        with pytest.raises(OrsError):
+            ors.directions(CHICAGO, DALLAS)
+        ors.directions(CHICAGO, DALLAS)
+    assert call.call_count == 2
+
+
+def test_a_repeated_geocode_is_served_from_the_cache():
+    body = {"features": [{"geometry": {"coordinates": [-77.03, 38.89]}}]}
+    with mock.patch.object(ors.requests, "request", return_value=reply(body=body)) as call:
+        ors.geocode("1600 Pennsylvania Ave, Washington, DC")
+        again = ors.geocode("1600  pennsylvania ave, washington, dc")
+    assert call.call_count == 1
+    assert (again.lat, again.lng) == (38.89, -77.03)
