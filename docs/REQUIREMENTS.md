@@ -14,7 +14,7 @@
 ### Input
 - **F1.** The endpoint is `POST /api/route/` with a JSON body `{"start": "<location>", "finish": "<location>"}`.
 - **F2.** Each location is free text in the USA, such as `"Chicago, IL"` or `"1600 Pennsylvania Ave, Washington, DC"`.
-- **F3.** A location written as "City, ST" (a two-letter state code) is looked up in the local Census places data, with no API call. Any other text is geocoded with OpenRouteService, limited to the US.
+- **F3.** A location written as "City, ST" (a two-letter state code) is looked up in the local Census places data, with no API call. Any other text is geocoded with OpenRouteService, limited to the US. Text of the form "lat,lng" inside the USA is used as given, with no API call. A geocoder answer that matched only part of the text (Pelias `match_type` "fallback", e.g. "Toronto, Canada" becoming Toronto, OH) counts as not found.
 
 ### Output
 - **F4.** A successful response is `200` with (the values are illustrative):

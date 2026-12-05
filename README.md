@@ -96,7 +96,7 @@ Request (`Content-Type: application/json`):
 {"start": "New York, NY", "finish": "Los Angeles, CA"}
 ```
 
-Each location can be "City, ST" (resolved locally, with no API call) or any US address or place name (geocoded once). Each is at most 200 characters.
+Each location can be "City, ST" (resolved locally, with no API call), "lat,lng" coordinates inside the USA (used as given, no API call), or any US address, ZIP code or place name (geocoded once). A geocoder answer that matches only part of the text (for example "Toronto, Canada", which would otherwise become Toronto, Ohio) is refused as not found. Each location is at most 200 characters.
 
 Response `200`, shortened from a real run:
 

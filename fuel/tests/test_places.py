@@ -38,3 +38,18 @@ def test_anything_else_is_geocoded_once(text):
 def test_places_table_is_loaded_once():
     assert us_places() is us_places()
     assert len(us_places()) > 40_000
+
+
+@pytest.mark.parametrize("text, lat, lng", [("32.7767,-96.7970", 32.7767, -96.797), (" 40.71 , -74.0 ", 40.71, -74.0)])
+def test_lat_lng_text_is_used_as_is_without_a_call(text, lat, lng):
+    with mock.patch.object(ors.requests, "request") as call:
+        place = resolve(text)
+    call.assert_not_called()
+    assert (place.lat, place.lng) == (lat, lng)
+
+
+@pytest.mark.parametrize("text", ["-96.797,32.7767", "51.5,-0.12", "0,0"])  # swapped, London, null island
+def test_lat_lng_outside_the_usa_is_not_found(text):
+    with mock.patch.object(ors.requests, "request") as call, pytest.raises(ors.LocationNotFound):
+        resolve(text)
+    call.assert_not_called()

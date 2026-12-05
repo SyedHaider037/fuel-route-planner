@@ -111,9 +111,11 @@ def geocode(text: str) -> Location:
     if point is None:
         features = geocode_search(text, **{"boundary.country": "USA", "size": 1})
         coords = ((features[0].get("geometry") or {}).get("coordinates") or []) if features else []
-        if len(coords) != 2:
+        props = (features[0].get("properties") or {}) if features else {}
+        # "fallback": Pelias matched only part of the text, e.g. "Toronto, Canada" -> Toronto, OH. Not the place asked for.
+        if len(coords) != 2 or props.get("match_type") == "fallback":
             raise LocationNotFound(f"Could not find {text!r} in the USA.")
-        state = ((features[0].get("properties") or {}).get("region_a") or "").upper() or None
+        state = (props.get("region_a") or "").upper() or None
         point = (float(coords[1]), float(coords[0]), state)
         cache.set(key, point, CACHE_SECONDS)
     return Location(query=text, lat=point[0], lng=point[1], state=point[2])

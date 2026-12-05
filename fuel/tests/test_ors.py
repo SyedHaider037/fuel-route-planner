@@ -118,6 +118,15 @@ def test_geocode_not_found():
             ors.geocode("Atlantis")
 
 
+def test_geocode_rejects_a_partial_fallback_match():
+    # With the USA filter, "Toronto, Canada" comes back as Toronto, OH, marked "fallback": not what was asked for.
+    body = {"features": [{"geometry": {"coordinates": [-80.6, 40.46]},
+                          "properties": {"label": "Toronto, OH, USA", "match_type": "fallback", "region_a": "OH"}}]}
+    with mock.patch.object(ors.requests, "request", return_value=reply(body=body)):
+        with pytest.raises(LocationNotFound):
+            ors.geocode("Toronto, Canada")
+
+
 def test_a_repeated_route_is_served_from_the_cache():
     with mock.patch.object(ors.requests, "request", return_value=reply(body=route_body())) as call:
         first = ors.directions(CHICAGO, DALLAS)
