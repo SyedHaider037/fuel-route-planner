@@ -12,6 +12,15 @@ The truck has a 500-mile range and does 10 miles per gallon. Prices come from `d
 
 ![Map page: Chicago to Dallas, 922 miles, 3 fuel stops, $275.26](docs/map.png)
 
+## Features
+
+- **The route as a GeoJSON line**, ready to draw on any map, plus a `map_url` that opens it on the built-in map page.
+- **The cheapest fuel stops along the route** (within 10 miles of it), each with its mile, price per gallon, gallons and cost. The plan is provably optimal for the fixed route and checked against a brute-force search.
+- **The total fuel cost at 10 mpg with a 500-mile range.** The fuel in the starting tank is priced too, as its own line, so total gallons always equal distance ÷ 10.
+- **A Leaflet map page** at `/` that draws the route, the stops and the totals.
+- **Clear errors:** one JSON shape, `{"error": {"code", "message"}}`, with fixed codes and matching HTTP statuses.
+- **372 offline tests, ruff linting and GitHub Actions CI.**
+
 ## Quick start (Windows cmd, 3 commands)
 
 ```cmd
