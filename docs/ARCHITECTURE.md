@@ -97,7 +97,7 @@ This is the known result for the fixed-path gas station problem (Khuller, Maleki
 ### Why not Dijkstra
 Dijkstra chooses a path through a graph. Here there is no path to choose: OpenRouteService has already fixed the route, so the problem is one-dimensional. A graph search over (stop, fuel level) states would give the same answer with more code and more time.
 
-**Caveat:** the plan ignores the detour from the route to a stop (up to twice the corridor) and the error from using town centre points. Cost and range are therefore slightly optimistic. This is stated in the README.
+**Caveat:** the plan does not count the detour from the route to a stop (up to twice the corridor; it is shown per stop as `detour_miles` and `detour_cost`, see REQUIREMENTS A7, because a fixed cost per visit breaks the greedy proof) and the error from using town centre points. Cost and range are therefore slightly optimistic. This is stated in the README.
 
 ## Key decisions
 

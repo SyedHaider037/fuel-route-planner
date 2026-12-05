@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "Fuel Route Planner",
-    "description": "POST /api/route/ returns the truck route, the cheapest fuel stops along it and the total fuel cost. Start the server first (see README), then run the collection.",
+    "description": "POST /api/route/ returns a summary, the cheapest fuel stops along the truck route, the priced starting tank, meta (map-API calls, cache, provider) and the route line. Start the server first (see README), then run the collection in order: request 2 checks that request 1 was cached.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -21,21 +21,32 @@
             "exec": [
               "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
               "const body = pm.response.json();",
-              "pm.test(\"has the route line\", () => pm.expect(body.route.geometry.type).to.eql(\"LineString\"));",
-              "pm.test(\"has fuel stops in mile order\", () => {",
+              "pm.test(\"summary comes first and the route line last\", () => {",
+              "    const keys = Object.keys(body);",
+              "    pm.expect(keys[0]).to.eql(\"summary\");",
+              "    pm.expect(keys[keys.length - 1]).to.eql(\"route\");",
+              "    pm.expect(body.route.geometry.type).to.eql(\"LineString\");",
+              "});",
+              "pm.test(\"summary matches the details\", () => {",
+              "    pm.expect(body.summary.fuel_stop_count).to.eql(body.fuel_stops.length);",
+              "    pm.expect(body.summary.distance_miles).to.eql(body.route.distance_miles);",
+              "});",
+              "pm.test(\"fuel stops are in mile order, each with its distance from the route\", () => {",
               "    pm.expect(body.fuel_stops).to.not.be.empty;",
               "    const miles = body.fuel_stops.map(s => s.mile);",
               "    pm.expect(miles).to.eql([...miles].sort((a, b) => a - b));",
+              "    body.fuel_stops.forEach(s => pm.expect(s.distance_from_route_miles).to.be.within(0, body.assumptions.range_miles));",
               "});",
-              "pm.test(\"total cost is the start tank plus the stop costs\", () => {",
+              "pm.test(\"total cost is the start tank plus the stop costs, never 0\", () => {",
               "    const sum = body.fuel_stops.reduce((total, s) => total + s.cost, body.start_tank.cost);",
               "    pm.expect(body.summary.total_fuel_cost).to.be.closeTo(sum, 0.005);",
+              "    pm.expect(body.start_tank.cost).to.be.above(0);",
               "});",
               "pm.test(\"total gallons equal distance divided by mpg\", () => {",
-              "    const a = body.assumptions;",
-              "    const expected = body.route.distance_miles / a.mpg;",
+              "    const expected = body.summary.distance_miles / body.assumptions.mpg;",
               "    pm.expect(body.summary.total_gallons).to.be.closeTo(expected, 0.1);",
-              "});"
+              "});",
+              "pm.test(\"at most 3 map-API calls\", () => pm.expect(body.meta.ors_calls).to.be.within(0, 3));"
             ]
           }
         }
@@ -81,22 +92,35 @@
             "exec": [
               "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
               "const body = pm.response.json();",
-              "pm.test(\"has the route line\", () => pm.expect(body.route.geometry.type).to.eql(\"LineString\"));",
-              "pm.test(\"has fuel stops in mile order\", () => {",
+              "pm.test(\"summary comes first and the route line last\", () => {",
+              "    const keys = Object.keys(body);",
+              "    pm.expect(keys[0]).to.eql(\"summary\");",
+              "    pm.expect(keys[keys.length - 1]).to.eql(\"route\");",
+              "    pm.expect(body.route.geometry.type).to.eql(\"LineString\");",
+              "});",
+              "pm.test(\"summary matches the details\", () => {",
+              "    pm.expect(body.summary.fuel_stop_count).to.eql(body.fuel_stops.length);",
+              "    pm.expect(body.summary.distance_miles).to.eql(body.route.distance_miles);",
+              "});",
+              "pm.test(\"fuel stops are in mile order, each with its distance from the route\", () => {",
               "    pm.expect(body.fuel_stops).to.not.be.empty;",
               "    const miles = body.fuel_stops.map(s => s.mile);",
               "    pm.expect(miles).to.eql([...miles].sort((a, b) => a - b));",
+              "    body.fuel_stops.forEach(s => pm.expect(s.distance_from_route_miles).to.be.within(0, body.assumptions.range_miles));",
               "});",
-              "pm.test(\"total cost is the start tank plus the stop costs\", () => {",
+              "pm.test(\"total cost is the start tank plus the stop costs, never 0\", () => {",
               "    const sum = body.fuel_stops.reduce((total, s) => total + s.cost, body.start_tank.cost);",
               "    pm.expect(body.summary.total_fuel_cost).to.be.closeTo(sum, 0.005);",
+              "    pm.expect(body.start_tank.cost).to.be.above(0);",
               "});",
               "pm.test(\"total gallons equal distance divided by mpg\", () => {",
-              "    const a = body.assumptions;",
-              "    const expected = body.route.distance_miles / a.mpg;",
+              "    const expected = body.summary.distance_miles / body.assumptions.mpg;",
               "    pm.expect(body.summary.total_gallons).to.be.closeTo(expected, 0.1);",
               "});",
-              "pm.test(\"served from the cache (fast)\", () => pm.expect(pm.response.responseTime).to.be.below(500));"
+              "pm.test(\"served from the cache: no map-API call\", () => {",
+              "    pm.expect(body.meta.cached).to.eql(true);",
+              "    pm.expect(body.meta.ors_calls).to.eql(0);",
+              "});"
             ]
           }
         }

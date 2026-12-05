@@ -8,8 +8,22 @@ A Django REST API that takes a start and a finish location in the USA and return
 
 The truck has a 500-mile range and does 10 miles per gallon. Prices come from `data/fuel_prices.csv` (OPIS truck stops). The route comes from the free OpenRouteService API, called **once** per request for "City, ST" input and never more than three times. Repeated requests are cached.
 
-- **Speed:** a New York to Los Angeles request (2,793 miles) takes about 2 seconds, almost all of it the single routing call. A repeat takes under 0.1 s. The server's own work (finding stops along the route and planning the fuel) takes about 40 ms.
-- **Docs:** [PRD](docs/PRD.md) · [Requirements](docs/REQUIREMENTS.md) · [Architecture](docs/ARCHITECTURE.md) · [Tasks](docs/TASKS.md)
+![Map page: Chicago to Dallas, 922 miles, 3 fuel stops, $275.26](docs/map.png)
+
+## Quick start (Windows cmd, 3 commands)
+
+```cmd
+py -m venv .venv && .venv\Scripts\activate && pip install -r requirements-dev.txt
+copy .env.example .env
+python manage.py runserver
+```
+
+Open http://127.0.0.1:8000/ for the map page, or `POST http://127.0.0.1:8000/api/route/`. Run the commands in the project folder after `git clone`.
+
+**Free OpenRouteService key (about 2 minutes).** Sign up at [account.heigit.org](https://account.heigit.org) and confirm your email. The dashboard then shows an API key on the free Standard plan. Paste it after `ORS_API_KEY=` in `.env` and restart the server. Without a key the app still runs: "City, ST" and "lat,lng" trips are routed by the [OSRM demo fallback](#keyless-fallback-osrm-demo-server), and only free-text addresses need the key.
+
+- **Speed:** the first New York to Los Angeles request (2,793 miles) takes about 2–3 seconds, almost all of it the single routing call. A repeat takes about 0.1–0.2 s. The server's own work (finding stops along the route and planning the fuel) takes about 40 ms. Responses are gzipped: 125 KB on the wire for that trip.
+- **Docs:** [PRD](docs/PRD.md) · [Requirements](docs/REQUIREMENTS.md) · [Architecture](docs/ARCHITECTURE.md) · [Tasks](docs/TASKS.md) · [Loom script](docs/LOOM_SCRIPT.md)
 
 ---
 
@@ -17,25 +31,30 @@ The truck has a 500-mile range and does 10 miles per gallon. Prices come from `d
 
 ```
 POST /api/route/ {"start": "New York, NY", "finish": "Los Angeles, CA"}
-  1. Resolve both places: "City, ST" from local Census data (no API call); other text via the ORS geocoder
+  1. Resolve both places: "City, ST" from local Census data and "lat,lng" as given (no API call);
+     other text via the ORS geocoder
   2. One OpenRouteService directions call (truck profile, GeoJSON line)                  [cached 24 h]
+     (no key, or ORS timed out or failed with a 5xx: the OSRM demo server instead)
   3. Find the fuel stops within 10 miles of the line, with each stop's mile along the route
   4. Plan the purchases: cheapest fuel ahead (greedy, optimal for a fixed route)
-  5. Return the route, the stops to buy at, the totals and a map link
+  5. Price the starting tank, add up the totals, and return the summary, stops, meta and route
 ```
 
 **Fuel planner.** At each stop: if a cheaper stop is within range, buy just enough fuel to reach the nearest one. Otherwise, fill the tank and drive to the cheapest stop within range. The finish counts as the cheapest point, so the truck arrives empty. On a fixed route this choice is provably optimal, so no graph search such as Dijkstra is needed. The tests check it against a brute-force search on 200 random routes. See [Architecture](docs/ARCHITECTURE.md#fuel-planner-cheapest-fuel-ahead-greedy).
 
+**Cost rule.** The truck starts full and arrives empty, so every mile is paid for: `total_gallons` always equals distance ÷ 10, and no trip costs $0. The fuel burned from the starting tank (the whole tank, or the whole trip if shorter) is its own `start_tank` line, priced at the cheapest stop within 25 miles of the start; if there is none, at the average price in the start's state; otherwise at the average of all stops. Fuel bought along the route is planned as above.
+
+**Detour rule.** Each stop shows `distance_from_route_miles`, `detour_miles` (off the route and back) and `detour_cost` (`detour_miles` ÷ 10 mpg × the stop's price). These are shown only: they are not added to the totals and do not change which stops are chosen, because a fixed cost per stop visit breaks the planner's proof of optimality (a brute-force check found the greedy plan dearer than the true optimum in 49 of 300 random cases).
+
 **Stop data.** The price list has no coordinates, so `prepare_stops` cleans it once, offline, and gives each stop the centre point of its town. The output is committed in `data/`, so the API never geocodes stops.
-- **Cleaning:** trim text, merge duplicates by stop ID or address (keeping the lowest price), and keep US stops only. 8,151 rows become 6,230 stops.
-- **Town positions:** the 2026 US Census Gazetteer places file, then the county-subdivisions file, then a one-time OpenRouteService geocoding pass for the rest.
-- **Result:** 6,220 stops placed (99.8%). The other 10 are listed in `data/unplaced_stops.csv`.
+
+**Data quality.** `data/fuel_prices.csv` has **8,151** rows. **620** Canadian rows are dropped (US only) and **1,301** duplicates are merged by stop ID or address, keeping the lowest price, which leaves **6,230** stops. Town centres come from the 2026 US Census Gazetteer places file, then its county-subdivisions file, then a one-time OpenRouteService geocoding pass for the rest. **6,220 stops (99.8%)** are placed. The other **10** are listed in `data/unplaced_stops.csv` and not used.
 
 ---
 
-## Run it on Windows (cmd)
+## Run it step by step (Windows cmd)
 
-Requirements: Python 3.12 or newer (developed on 3.14), and a free OpenRouteService API key from [account.heigit.org](https://account.heigit.org).
+Requirements: Python 3.12 or newer (developed on 3.14). An OpenRouteService key is optional (see the quick start).
 
 ```cmd
 git clone <repo-url> spotter-fuel-route
@@ -48,13 +67,13 @@ notepad .env
 python manage.py runserver
 ```
 
-In `.env`, set your `ORS_API_KEY` and your own `DJANGO_SECRET_KEY`.
+In `.env`, paste your `ORS_API_KEY`. For anything beyond your own machine, also set your own `DJANGO_SECRET_KEY` (the example value is a placeholder).
 
 Then:
 
 - **Map page:** open http://127.0.0.1:8000/, type a start and a finish, and press **Plan fuel stops**.
 - **API:** `POST http://127.0.0.1:8000/api/route/` (see below, or import the Postman collection).
-- **Tests:** `pytest` runs 340 tests offline (OpenRouteService is mocked, so no key is needed). `python manage.py check` runs Django's checks.
+- **Tests:** `pytest` runs 372 tests offline (OpenRouteService and OSRM are mocked, so no key is needed). `ruff check .` lints, and `python manage.py check` runs Django's checks.
 
 ### With Docker
 
@@ -83,7 +102,7 @@ Copy `.env.example` to `.env`. `.env` is ignored by git and never baked into the
 
 ### Postman
 
-Import `postman/fuel-route.postman_collection.json`. Its `base_url` variable is `http://127.0.0.1:8000`. It has five requests: a successful trip, the same trip again (cached), a location not found, no route, and a missing field. Each one has test scripts, so **Run collection** shows green when everything works.
+Import `postman/fuel-route.postman_collection.json`. Its `base_url` variable is `http://127.0.0.1:8000`. It has five requests: a successful trip, the same trip again (cached), a location not found, no route, and a missing field. Each one has test scripts (summary first and route last, stops in mile order, total = start tank + stops, gallons = distance ÷ mpg, at most 3 map-API calls, and 0 calls on the cached repeat), so **Run collection** shows green when everything works. Run it in order: request 2 relies on request 1.
 
 ---
 
@@ -116,7 +135,7 @@ Response `200`, shortened from a real run:
     "... 10 stops in all, ordered by mile ..."
   ],
   "assumptions": {"range_miles": 500.0, "mpg": 10.0, "start_price_radius_miles": 25},
-  "meta": {"ors_calls": 1, "cached": false, "server_ms": 1811},
+  "meta": {"ors_calls": 1, "cached": false, "server_ms": 1811, "route_provider": "openrouteservice"},
   "map_url": "http://127.0.0.1:8000/?start=New+York%2C+NY&finish=Los+Angeles%2C+CA",
   "route": {
     "distance_miles": 2793.0,
@@ -175,8 +194,9 @@ The map page (Leaflet with OpenStreetMap tiles). It calls the API and draws the 
 - **Detours are shown, not counted.** Each stop has `detour_miles` (off the route and back) and `detour_cost`, but these are not in the totals and do not change which stops are chosen: a fixed cost per stop visit would break the planner's proof of optimality (a brute-force check showed the greedy plan losing in 49 of 300 cases). Positions are town centres, so the detour itself is approximate. Totals are therefore slightly optimistic.
 - **10 stops are left out** (0.2%) because no source could place their town. They are listed in `data/unplaced_stops.csv`.
 - **OpenRouteService free plan:** it has a daily quota (directions requests are limited per day and per minute) and a 6,000 km maximum route length. The one-call design and the 24-hour cache keep usage low.
+- **The OSRM fallback is a public demo server** with a car profile (not truck), no uptime promise and a fair-use limit. It keeps a keyless demo working; do not rely on it in production.
 - **The cache is in memory per process.** It is lost on restart and not shared between servers.
-- **Large responses:** the full route line is returned, about 19,700 points (roughly 600 KB) for a coast-to-coast trip.
+- **Large responses:** the full route line is returned, about 19,700 points for a coast-to-coast trip: about 450 KB of JSON, 125 KB gzipped.
 - **Map tiles** come from OpenStreetMap's volunteer servers. That is fine for a demo, but heavy use needs a tile provider.
 - **No authentication.** Requests are limited per client IP (`API_THROTTLE_RATE`, 30 a minute by default), counted in the per-process cache. Behind a reverse proxy, set DRF's `NUM_PROXIES` so the real client IP is used.
 
@@ -203,13 +223,13 @@ fuel/
   views.py         POST /api/route/ and GET /, error mapping
   trip.py          joins the parts into one response
   places.py        "City, ST" lookup, else the ORS geocoder
-  ors.py           OpenRouteService client: directions, geocoding, typed errors, cache
+  ors.py           OpenRouteService client (directions, geocoding, typed errors, cache, call count), OSRM fallback
   stops.py         in-memory stop index: stops near a route line, with mile markers
   planner.py       cheapest-fuel-ahead greedy planner (pure Python, no Django)
   prepare.py       data cleaning and town matching used by the commands
   management/commands/prepare_stops.py, geocode_unplaced.py
   templates/fuel/map.html
-  tests/           340 tests, all offline
+  tests/           372 tests, all offline
 data/              price list and the prepared, committed stop and place files
 docs/              PRD, requirements, architecture, tasks, Loom script
 postman/           Postman collection

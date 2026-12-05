@@ -31,7 +31,7 @@
        "distance_from_route_miles": 1.2, "detour_miles": 2.4, "detour_cost": 0.72, "price_per_gallon": 3.007, "gallons": 46.74, "cost": 140.56}
     ],
     "assumptions": {"range_miles": 500, "mpg": 10, "start_price_radius_miles": 25},
-    "meta": {"ors_calls": 1, "cached": false, "server_ms": 1650},
+    "meta": {"ors_calls": 1, "cached": false, "server_ms": 1650, "route_provider": "openrouteservice"},
     "map_url": "/?start=Chicago%2C+IL&finish=Dallas%2C+TX",
     "route":  {"distance_miles": 967.4, "geometry": {"type": "LineString", "coordinates": [[-87.63, 41.88], "..."]}}
   }
