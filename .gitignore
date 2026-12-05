@@ -29,3 +29,6 @@ staticfiles/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Raw downloads used by prepare_stops (see README for the Census link)
+data/raw/

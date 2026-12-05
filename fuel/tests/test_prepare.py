@@ -1,9 +1,10 @@
 import csv
 from io import StringIO
 
-from django.core.management import call_command
+import pytest
+from django.core.management import CommandError, call_command
 
-from fuel.prepare import clean_stops
+from fuel.prepare import add_coordinates, census_names, clean_stops, load_census_places, normalize_place
 
 HEADER = ["OPIS Truckstop ID", "Truckstop Name", "Address", "City", "State", "Rack ID", "Retail Price"]
 
@@ -62,20 +63,93 @@ def test_non_us_rows_are_dropped():
     assert report["non_us"] == 1
 
 
-def test_command_writes_stops_and_reports(tmp_path):
-    prices, out = tmp_path / "prices.csv", tmp_path / "stops.csv"
+CENSUS_HEADER = "USPS|GEOID|GEOIDFQ|ANSICODE|NAME|LSAD|FUNCSTAT|ALAND|AWATER|ALAND_SQMI|AWATER_SQMI|INTPTLAT|INTPTLONG"
+
+
+def write_census(path, rows):
+    """rows: (state, NAME, aland, lat, lng)"""
+    lines = [CENSUS_HEADER] + [f"{st}|1|x|1|{name}|25|A|{aland}|0|0|0|{lat}|{lng}" for st, name, aland, lat, lng in rows]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+@pytest.mark.parametrize("a, b", [("St. Louis", "Saint Louis"), ("Ft Worth", "Fort Worth"), ("Mt Vernon", "Mount Vernon"),
+                                  ("Mc Calla", "McCalla"), ("Winston-Salem", "Winston Salem"), ("O'Fallon", "OFallon")])
+def test_normalize_place_matches_spelling_variants(a, b):
+    assert normalize_place(a) == normalize_place(b)
+
+
+def test_normalize_place_keeps_different_towns_apart():
+    assert normalize_place("Salem") != normalize_place("Winston-Salem")
+
+
+@pytest.mark.parametrize("raw, main, aliases", [
+    ("Abbeville city", "Abbeville", []),
+    ("Abanda CDP", "Abanda", []),
+    ("Carson City", "Carson City", ["Carson"]),
+    ("Boise City city", "Boise City", ["Boise"]),
+    ("Town of Pecos city", "Town of Pecos", ["Pecos"]),
+    ("San Buenaventura (Ventura) city", "San Buenaventura", ["Ventura"]),
+    ("Louisville/Jefferson County metro government (balance)", "Louisville/Jefferson County",
+     ["Louisville", "Jefferson County"]),
+])
+def test_census_names(raw, main, aliases):
+    assert census_names(raw) == (main, aliases)
+
+
+def test_load_census_places(tmp_path):
+    census = tmp_path / "places.txt"
+    write_census(census, [
+        ("TX", "Springfield CDP", 10, 1.0, 1.0),
+        ("TX", "Springfield city", 99, 2.0, 2.0),          # larger land area wins
+        ("TN", "Nashville-Davidson metropolitan government (balance)", 5, 3.0, 3.0),
+        ("TN", "Nashville CDP", 1, 4.0, 4.0),              # a real name beats an alias
+        ("PR", "San Juan zona urbana", 5, 5.0, 5.0),       # not a US state
+    ])
+    places = load_census_places(census)
+    assert places[("springfield", "TX")] == (2.0, 2.0)
+    assert places[("nashville", "TN")] == (4.0, 4.0)
+    assert places[("nashvilledavidson", "TN")] == (3.0, 3.0)
+    assert not any(state == "PR" for _, state in places)
+
+
+def test_add_coordinates_uses_census_then_fallback():
+    stops = [{"id": "1", "name": "A", "city": "St Louis", "state": "MO"},
+             {"id": "2", "name": "B", "city": "Raphine", "state": "VA"},
+             {"id": "3", "name": "C", "city": "Nowhere", "state": "VA"}]
+    located, report = add_coordinates(stops, {("saintlouis", "MO"): (38.6, -90.2)}, {("raphine", "VA"): (37.9, -79.2)})
+    assert [(s["id"], s["lat"], s["lng"]) for s in located] == [("1", 38.6, -90.2), ("2", 37.9, -79.2)]
+    assert (report["census"], report["fallback"]) == (1, 1)
+    assert report["unmatched"] == ["3 C (Nowhere, VA)"]
+
+
+def test_command_writes_stops_places_and_report(tmp_path):
+    prices, census, fallbacks = tmp_path / "prices.csv", tmp_path / "census.txt", tmp_path / "fallbacks.csv"
+    out, places_out = tmp_path / "stops.csv", tmp_path / "us_places.csv"
     with open(prices, "w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=HEADER)
         writer.writeheader()
-        writer.writerows([row("1", price="3.5"), row("1", price="3.4"), row("2", state="QC"), row("3", price="x")])
+        writer.writerows([row("1", price="3.5"), row("1", price="3.4"), row("2", state="QC"), row("3", price="x"),
+                          row("4", address="B", city="Raphine", state="VA"), row("5", address="C", city="Lost")])
+    write_census(census, [("TX", "Town city", 1, 31.5, -97.1)])
+    fallbacks.write_text("city,state,lat,lng\nRaphine,VA,37.93,-79.23\n", encoding="utf-8")
     stdout = StringIO()
-    call_command("prepare_stops", prices=prices, out=out, stdout=stdout)
+    call_command("prepare_stops", prices=prices, census=census, fallbacks=fallbacks, out=out,
+                 places_out=places_out, stdout=stdout)
 
     with open(out, newline="", encoding="utf-8") as f:
         written = list(csv.DictReader(f))
-    assert [(r["id"], r["price"]) for r in written] == [("1", "3.4")]
+    assert [(r["id"], r["price"], r["lat"], r["lng"]) for r in written] == [("1", "3.4", "31.5", "-97.1"),
+                                                                           ("4", "3.0", "37.93", "-79.23")]
+    with open(places_out, newline="", encoding="utf-8") as f:
+        assert [(r["name"], r["state"]) for r in csv.DictReader(f)] == [("town", "TX"), ("raphine", "VA")]
     report = stdout.getvalue()
-    assert "Rows read:           4" in report
-    assert "Non-US rows dropped: 1" in report
-    assert "Odd prices flagged:  1" in report
-    assert "Duplicates merged:   1" in report
+    for expected in ["Rows read:           6", "Non-US rows dropped: 1", "Odd prices flagged:  1",
+                     "Duplicates merged:   1", "Census matches:      1", "Fallback matches:    1",
+                     "Unmatched (left out):1", "5 STOP (Lost, TX)", "Located 66.7% of stops"]:
+        assert expected in report
+
+
+def test_command_explains_a_missing_census_file(tmp_path):
+    with pytest.raises(CommandError, match="2026_Gaz_place_national.zip"):
+        call_command("prepare_stops", census=tmp_path / "missing.txt", out=tmp_path / "s.csv",
+                     places_out=tmp_path / "p.csv", stdout=StringIO())

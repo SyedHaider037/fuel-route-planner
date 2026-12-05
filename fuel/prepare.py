@@ -1,8 +1,9 @@
-"""Offline data preparation: clean the OPIS price list (docs/REQUIREMENTS.md F14)."""
+"""Offline data preparation: clean the OPIS price list and add town coordinates (docs/REQUIREMENTS.md F13-F16)."""
 
 from __future__ import annotations
 
 import csv
+import re
 from pathlib import Path
 
 US_STATES = frozenset(
@@ -11,7 +12,20 @@ US_STATES = frozenset(
 )
 MIN_PRICE, MAX_PRICE = 1.0, 10.0  # dollars per gallon; anything outside is flagged as odd
 
-STOP_FIELDS = ["id", "name", "address", "city", "state", "price"]
+STOP_FIELDS = ["id", "name", "address", "city", "state", "price", "lat", "lng"]
+PLACE_FIELDS = ["name", "state", "lat", "lng"]
+
+CENSUS_PLACES_URL = (
+    "https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2026_Gazetteer/2026_Gaz_place_national.zip"
+)
+# Census type words at the end of a place name (case-sensitive: "Carson City" keeps its "City"). Longest first.
+_CENSUS_SUFFIXES = (
+    " city and borough", " metropolitan government", " consolidated government", " unified government",
+    " metro government", " urban county", " municipality", " zona urbana", " corporation", " comunidad",
+    " borough", " village", " city", " town", " CDP",
+)
+_PARENS = re.compile(r"\s*\(([^)]*)\)")
+_ABBREVIATIONS = {"st": "saint", "ste": "sainte", "ft": "fort", "mt": "mount"}
 
 
 def squash(text: str) -> str:
@@ -92,3 +106,93 @@ def write_stops(path: Path, stops: list[dict], fields: list[str] = STOP_FIELDS) 
         writer = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")
         writer.writeheader()
         writer.writerows(stops)
+
+
+def normalize_place(name: str) -> str:
+    """
+    Matching key for a town name. "St. Louis" and "Saint Louis" both become "saintlouis"; spaces are dropped so
+    "Mc Calla" meets "McCalla" and "De Forest" meets "DeForest".
+    """
+    text = re.sub(r"[-/]", " ", (name or "").lower())
+    text = re.sub(r"[^a-z0-9 ]", "", text)
+    return "".join(_ABBREVIATIONS.get(word, word) for word in text.split())
+
+
+def census_names(raw_name: str) -> tuple[str, list[str]]:
+    """(main name, aliases) for a Census NAME such as "Louisville/Jefferson County metro government (balance)"."""
+    aliases = [alias for alias in _PARENS.findall(raw_name) if alias != "balance"]
+    name = _PARENS.sub("", raw_name).strip()
+    for suffix in _CENSUS_SUFFIXES:
+        if name.endswith(suffix):
+            name = name[: -len(suffix)]
+            break
+    parts = re.split(r"[-/]", name)
+    if len(parts) > 1:  # "Nashville-Davidson" is also found as "Nashville"
+        aliases += [part for part in parts if part.strip()]
+    if name.startswith(("Town of ", "City of ", "Village of ")):  # "Town of Pecos" is also "Pecos"
+        aliases.append(name.split(" of ", 1)[1])
+    if name.endswith(" City"):  # "Boise City" is also "Boise"
+        aliases.append(name[: -len(" City")])
+    return name, aliases
+
+
+def load_census_places(path: Path) -> dict[tuple[str, str], tuple[float, float]]:
+    """
+    (normalized name, state) -> (lat, lng) from the pipe-delimited Gazetteer places file.
+
+    Main names beat aliases; among equals the place with the larger land area wins.
+    """
+    main: dict[tuple[str, str], tuple[float, float, float]] = {}
+    alias: dict[tuple[str, str], tuple[float, float, float]] = {}
+    with open(path, newline="", encoding="utf-8") as f:
+        for row in csv.DictReader(f, delimiter="|"):
+            state = row["USPS"].strip()
+            if state not in US_STATES:
+                continue
+            point = (float(row["INTPTLAT"]), float(row["INTPTLONG"]), float(row["ALAND"]))
+            name, aliases = census_names(row["NAME"].strip())
+            for table, names in ((main, [name]), (alias, aliases)):
+                for each in names:
+                    key = (normalize_place(each), state)
+                    if key[0] and (key not in table or point[2] > table[key][2]):
+                        table[key] = point
+    merged = {**alias, **main}
+    return {key: (lat, lng) for key, (lat, lng, _) in merged.items()}
+
+
+def load_fallbacks(path: Path) -> dict[tuple[str, str], tuple[float, float]]:
+    """Hand-made city,state,lat,lng rows for towns the Census file does not name."""
+    if not path.exists():
+        return {}
+    with open(path, newline="", encoding="utf-8") as f:
+        return {
+            (normalize_place(r["city"]), r["state"].strip().upper()): (float(r["lat"]), float(r["lng"]))
+            for r in csv.DictReader(f)
+        }
+
+
+def add_coordinates(stops: list[dict], places: dict, fallbacks: dict) -> tuple[list[dict], dict]:
+    """Give each stop its town's lat/lng. Returns (located stops, report); unmatched stops are left out."""
+    located, report = [], {"census": 0, "fallback": 0, "unmatched": []}
+    for stop in stops:
+        key = (normalize_place(stop["city"]), stop["state"])
+        if key in places:
+            point, source = places[key], "census"
+        elif key in fallbacks:
+            point, source = fallbacks[key], "fallback"
+        else:
+            report["unmatched"].append(f'{stop["id"]} {stop["name"]} ({stop["city"]}, {stop["state"]})')
+            continue
+        report[source] += 1
+        located.append({**stop, "lat": round(point[0], 6), "lng": round(point[1], 6)})
+    return located, report
+
+
+def write_places(path: Path, places: dict, fallbacks: dict) -> None:
+    """The local "City, ST" lookup table: Census places plus fallbacks, sorted for stable diffs."""
+    merged = {**fallbacks, **places}
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(PLACE_FIELDS)
+        for (name, state), (lat, lng) in sorted(merged.items(), key=lambda item: (item[0][1], item[0][0])):
+            writer.writerow([name, state, round(lat, 6), round(lng, 6)])
