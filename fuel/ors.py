@@ -2,39 +2,116 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import requests
 from django.conf import settings
 
 ORS_API_BASE = "https://api.heigit.org"
 GEOCODE_URL = f"{ORS_API_BASE}/pelias/v1/search"
+DIRECTIONS_URL = f"{ORS_API_BASE}/openrouteservice/v2/directions/driving-hgv/geojson"
+
+METERS_PER_MILE = 1609.344
+# ORS error codes that mean "no route for these points" rather than a service failure: 2004 the route is longer
+# than the 6,000 km limit, 2009 no route found, 2010 a point is too far from any road.
+NO_ROUTE_CODES = {2004, 2009, 2010}
 
 
 class OrsError(RuntimeError):
+    """The service failed or answered with something unusable."""
+
     def __init__(self, message: str, status: int | None = None):
         super().__init__(message)
         self.status = status
 
 
+class OrsConfigError(OrsError):
+    """Our side is misconfigured (no API key)."""
+
+
+class OrsTimeout(OrsError):
+    pass
+
+
+class NoRoute(OrsError):
+    """ORS answered, but there is no truck route between the points."""
+
+
+class LocationNotFound(OrsError):
+    pass
+
+
+@dataclass(frozen=True)
+class Route:
+    coordinates: list[list[float]]  # GeoJSON [lng, lat] pairs
+    distance_miles: float
+
+
+@dataclass(frozen=True)
+class Location:
+    query: str
+    lat: float
+    lng: float
+
+
 def _api_key() -> str:
     if not settings.ORS_API_KEY:
-        raise OrsError("ORS_API_KEY is not set.")
+        raise OrsConfigError("ORS_API_KEY is not set.")
     return settings.ORS_API_KEY
+
+
+def _send(method: str, url: str, what: str, **kwargs) -> dict:
+    """One HTTP call; returns the JSON body. The key is only ever in the Authorization header."""
+    headers = {"Authorization": _api_key(), **kwargs.pop("headers", {})}
+    try:
+        resp = requests.request(method, url, headers=headers, timeout=settings.ORS_TIMEOUT_SECONDS, **kwargs)
+    except requests.Timeout as exc:
+        raise OrsTimeout(f"{what} timed out.") from exc
+    except requests.RequestException as exc:
+        raise OrsError(f"{what} request failed: {exc.__class__.__name__}.") from exc
+    try:
+        body = resp.json()
+    except ValueError:
+        body = None
+    if resp.status_code != 200:
+        error = body.get("error") if isinstance(body, dict) else None  # a dict with a code, or plain text
+        code = error.get("code") if isinstance(error, dict) else None
+        if url == DIRECTIONS_URL and (resp.status_code == 404 or code in NO_ROUTE_CODES):
+            raise NoRoute(f"{what}: no truck route between these locations.", status=resp.status_code)
+        raise OrsError(f"{what} returned HTTP {resp.status_code}.", status=resp.status_code)
+    if not isinstance(body, dict):
+        raise OrsError(f"{what} returned invalid JSON.")
+    return body
 
 
 def geocode_search(text: str, **params) -> list[dict]:
     """Pelias search; returns the GeoJSON features (possibly empty). Raises OrsError on any failure."""
+    return _send("GET", GEOCODE_URL, "Geocoding", params={"text": text, **params}).get("features") or []
+
+
+def geocode(text: str) -> Location:
+    """Free text to a point in the USA (one call)."""
+    features = geocode_search(text, **{"boundary.country": "USA", "size": 1})
+    coords = ((features[0].get("geometry") or {}).get("coordinates") or []) if features else []
+    if len(coords) != 2:
+        raise LocationNotFound(f"Could not find {text!r} in the USA.")
+    return Location(query=text, lat=float(coords[1]), lng=float(coords[0]))
+
+
+def directions(start: Location, finish: Location) -> Route:
+    """One driving-hgv directions call; the route line as GeoJSON coordinates and its length in miles."""
+    body = _send(
+        "POST",
+        DIRECTIONS_URL,
+        "Directions",
+        json={"coordinates": [[start.lng, start.lat], [finish.lng, finish.lat]]},
+    )
     try:
-        resp = requests.get(
-            GEOCODE_URL,
-            headers={"Authorization": _api_key()},
-            params={"text": text, **params},
-            timeout=settings.ORS_TIMEOUT_SECONDS,
-        )
-    except requests.RequestException as exc:
-        raise OrsError(f"Geocoding request failed: {exc.__class__.__name__}.") from exc
-    if resp.status_code != 200:
-        raise OrsError(f"Geocoding returned HTTP {resp.status_code}.", status=resp.status_code)
-    try:
-        return resp.json().get("features") or []
-    except ValueError as exc:
-        raise OrsError("Geocoding returned invalid JSON.") from exc
+        feature = body["features"][0]
+        coordinates = feature["geometry"]["coordinates"]
+        meters = float(feature["properties"]["summary"]["distance"])
+    except (KeyError, IndexError, TypeError, ValueError) as exc:
+        raise OrsError("Directions response is missing the route.") from exc
+    if not isinstance(coordinates, list) or len(coordinates) < 2:
+        raise OrsError("Directions response has no route line.")
+    return Route(coordinates=coordinates, distance_miles=meters / METERS_PER_MILE)

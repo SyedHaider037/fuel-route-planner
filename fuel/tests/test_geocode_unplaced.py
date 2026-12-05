@@ -49,7 +49,7 @@ def read(path):
 def test_geocodes_each_unplaced_town_once_and_only_in_its_state(sources):
     replies = [response(features=[town("WV", -80.0, 38.0), town("VA", -79.23, 37.93, "Raphine, VA, USA")]),
                response(features=[town("MD", -76.0, 39.0)])]
-    with mock.patch("fuel.ors.requests.get", side_effect=replies) as get:
+    with mock.patch("fuel.ors.requests.request", side_effect=replies) as get:
         out = run(sources)
 
     assert get.call_count == 2  # Raphine (two stops) once, Doswell once, Placed not at all
@@ -64,13 +64,13 @@ def test_geocodes_each_unplaced_town_once_and_only_in_its_state(sources):
 
 @override_settings(ORS_API_KEY="test-key")
 def test_stops_on_rate_limit_keeps_results_and_resumes(sources):
-    with mock.patch("fuel.ors.requests.get", side_effect=[response(features=[town("VA", -79.23, 37.93)]),
+    with mock.patch("fuel.ors.requests.request", side_effect=[response(features=[town("VA", -79.23, 37.93)]),
                                                           response(status=429)]):
         with pytest.raises(CommandError, match="HTTP 429"):
             run(sources)
     assert read(sources["fallbacks"]) == [("Raphine", "VA", "37.93", "-79.23")]
 
-    with mock.patch("fuel.ors.requests.get",
+    with mock.patch("fuel.ors.requests.request",
                     return_value=response(features=[town("VA", -77.45, 37.85, "Doswell, VA, USA")])) as get:
         run(sources)
     assert get.call_count == 1  # only Doswell is left
@@ -99,6 +99,6 @@ def test_same_town(city, label, ok):
 def test_skips_a_result_with_another_town_name(sources):
     replies = [response(features=[town("VA", -78.0, 37.0, "Other Place, VA, USA"), town("VA", -79.23, 37.93)]),
                response(features=[])]
-    with mock.patch("fuel.ors.requests.get", side_effect=replies):
+    with mock.patch("fuel.ors.requests.request", side_effect=replies):
         run(sources)
     assert read(sources["fallbacks"]) == [("Raphine", "VA", "37.93", "-79.23")]

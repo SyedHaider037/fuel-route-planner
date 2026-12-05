@@ -1,0 +1,106 @@
+"""OpenRouteService client, with HTTP mocked (T5)."""
+
+from unittest import mock
+
+import pytest
+import requests
+from django.test import override_settings
+
+from fuel import ors
+from fuel.ors import Location, LocationNotFound, NoRoute, OrsConfigError, OrsError, OrsTimeout
+
+CHICAGO, DALLAS = Location("Chicago, IL", 41.88, -87.63), Location("Dallas, TX", 32.78, -96.80)
+
+
+def reply(status=200, body=None, bad_json=False):
+    resp = mock.Mock(status_code=status)
+    if bad_json:
+        resp.json.side_effect = ValueError("not json")
+    else:
+        resp.json.return_value = body
+    return resp
+
+
+def route_body(coords=([-87.63, 41.88], [-96.80, 32.78]), meters=1_556_829.5):
+    return {"type": "FeatureCollection",
+            "features": [{"geometry": {"type": "LineString", "coordinates": list(coords)},
+                          "properties": {"summary": {"distance": meters, "duration": 50000}}}]}
+
+
+@pytest.fixture(autouse=True)
+def api_key():
+    with override_settings(ORS_API_KEY="test-key", ORS_TIMEOUT_SECONDS=7):
+        yield
+
+
+def test_directions_request_shape_and_result():
+    with mock.patch.object(ors.requests, "request", return_value=reply(body=route_body())) as call:
+        route = ors.directions(CHICAGO, DALLAS)
+    method, url = call.call_args.args
+    assert (method, url) == ("POST", "https://api.heigit.org/openrouteservice/v2/directions/driving-hgv/geojson")
+    assert call.call_args.kwargs["json"] == {"coordinates": [[-87.63, 41.88], [-96.80, 32.78]]}
+    assert call.call_args.kwargs["headers"] == {"Authorization": "test-key"}
+    assert call.call_args.kwargs["timeout"] == 7
+    assert route.coordinates == [[-87.63, 41.88], [-96.80, 32.78]]
+    assert route.distance_miles == pytest.approx(967.37, abs=0.01)
+
+
+def test_timeout():
+    with mock.patch.object(ors.requests, "request", side_effect=requests.Timeout()):
+        with pytest.raises(OrsTimeout):
+            ors.directions(CHICAGO, DALLAS)
+
+
+def test_connection_error():
+    with mock.patch.object(ors.requests, "request", side_effect=requests.ConnectionError("boom")):
+        with pytest.raises(OrsError) as err:
+            ors.directions(CHICAGO, DALLAS)
+    assert not isinstance(err.value, (OrsTimeout, NoRoute))
+
+
+@pytest.mark.parametrize("status, body", [(500, {"error": "x"}), (429, {"error": "Rate limit exceeded"}),
+                                          (403, {"error": "Access denied"}), (400, {"error": {"code": 2003}})])
+def test_http_errors_are_upstream_errors(status, body):
+    with mock.patch.object(ors.requests, "request", return_value=reply(status, body)):
+        with pytest.raises(OrsError) as err:
+            ors.directions(CHICAGO, DALLAS)
+    assert type(err.value) is OrsError
+    assert err.value.status == status
+    assert "test-key" not in str(err.value)
+
+
+@pytest.mark.parametrize("status, code", [(404, 2009), (404, 2010), (400, 2004)])
+def test_no_route_answers(status, code):
+    with mock.patch.object(ors.requests, "request", return_value=reply(status, {"error": {"code": code}})):
+        with pytest.raises(NoRoute):
+            ors.directions(CHICAGO, DALLAS)
+
+
+@pytest.mark.parametrize("resp", [reply(bad_json=True), reply(body={"features": []}), reply(body=[1, 2]),
+                                  reply(body=route_body(coords=([-87.63, 41.88],)))])
+def test_malformed_responses(resp):
+    with mock.patch.object(ors.requests, "request", return_value=resp):
+        with pytest.raises(OrsError):
+            ors.directions(CHICAGO, DALLAS)
+
+
+def test_missing_key_is_a_config_error():
+    with override_settings(ORS_API_KEY=""), mock.patch.object(ors.requests, "request") as call:
+        with pytest.raises(OrsConfigError):
+            ors.directions(CHICAGO, DALLAS)
+    call.assert_not_called()
+
+
+def test_geocode_restricts_to_the_usa():
+    body = {"features": [{"geometry": {"coordinates": [-77.03, 38.89]}}]}
+    with mock.patch.object(ors.requests, "request", return_value=reply(body=body)) as call:
+        place = ors.geocode("1600 Pennsylvania Ave, Washington, DC")
+    assert call.call_args.args == ("GET", "https://api.heigit.org/pelias/v1/search")
+    assert call.call_args.kwargs["params"]["boundary.country"] == "USA"
+    assert (place.lat, place.lng) == (38.89, -77.03)
+
+
+def test_geocode_not_found():
+    with mock.patch.object(ors.requests, "request", return_value=reply(body={"features": []})):
+        with pytest.raises(LocationNotFound):
+            ors.geocode("Atlantis")
