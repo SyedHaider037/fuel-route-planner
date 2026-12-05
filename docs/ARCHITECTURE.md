@@ -82,7 +82,7 @@ The nodes are the start (mile 0), the stops sorted by mile, and the finish (mile
 2. **At node i, with fuel f:**
    - **(a)** If a node cheaper than i lies within R miles, take the nearest such node j. Buy `max(0, (mile_j − mile_i) − f)`, just enough to reach it, then drive to j.
    - **(b)** Otherwise, fill the tank (buy `R − f`) and drive to the cheapest node within R miles.
-3. **Start:** with `START_TANK_FREE` on, the tank is full and costs nothing. When the setting is off, the tank starts empty and the start node is priced at the first stop's price, so the same rules decide how much to buy there.
+3. **Start:** the tank is full. The planner counts that fuel as free, because it is a fixed cost that does not change which purchases are cheapest; `trip.py` prices it separately (A1) and adds it to the totals.
 4. **Finish:** because it counts as cheapest, rule (a) always buys only what is needed to arrive with an empty tank.
 
 There are at most a few hundred nodes, so a simple scan is fast enough. A monotonic stack would make it O(n) if ever needed.

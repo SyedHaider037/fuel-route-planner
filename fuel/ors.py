@@ -55,6 +55,7 @@ class Location:
     query: str
     lat: float
     lng: float
+    state: str | None = None  # two-letter code when known
 
 
 def _api_key() -> str:
@@ -105,9 +106,10 @@ def geocode(text: str) -> Location:
         coords = ((features[0].get("geometry") or {}).get("coordinates") or []) if features else []
         if len(coords) != 2:
             raise LocationNotFound(f"Could not find {text!r} in the USA.")
-        point = (float(coords[1]), float(coords[0]))
+        state = ((features[0].get("properties") or {}).get("region_a") or "").upper() or None
+        point = (float(coords[1]), float(coords[0]), state)
         cache.set(key, point, CACHE_SECONDS)
-    return Location(query=text, lat=point[0], lng=point[1])
+    return Location(query=text, lat=point[0], lng=point[1], state=point[2])
 
 
 def directions(start: Location, finish: Location) -> Route:

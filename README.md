@@ -79,7 +79,6 @@ Copy `.env.example` to `.env`. `.env` is ignored by git and never baked into the
 | `FUEL_RANGE_MILES` | Miles the truck can drive on a full tank. |
 | `FUEL_MPG` | Miles per gallon. |
 | `STOP_CORRIDOR_MILES` | How far from the route line a stop may be and still count. |
-| `START_TANK_FREE` | Whether the truck starts with a full tank that is not charged. |
 
 ### Postman
 
@@ -115,16 +114,18 @@ Response `200`, shortened from a real run:
      "price_per_gallon": 3.059, "gallons": 6.5, "cost": 19.88},
     "... 10 stops in all, ordered by mile ..."
   ],
-  "total_gallons": 229.3,
-  "total_fuel_cost": 676.17,
-  "assumptions": {"range_miles": 500.0, "mpg": 10.0, "start_tank_free": true},
+  "start_tank": {"gallons": 50.0, "price_per_gallon": 3.099, "cost": 154.95,
+                 "priced_at": {"basis": "cheapest stop within 25 miles of the start", "stop": {"id": 62790, "name": "7-ELEVEN #40084", "city": "Palisades Park", "state": "NJ", "miles_from_start": 13.1}}},
+  "total_gallons": 279.3,
+  "total_fuel_cost": 831.12,
+  "assumptions": {"range_miles": 500.0, "mpg": 10.0, "start_price_radius_miles": 25},
   "map_url": "http://127.0.0.1:8000/?start=New+York%2C+NY&finish=Los+Angeles%2C+CA"
 }
 ```
 
 - `fuel_stops` lists only the stops where fuel is bought, in route order. `mile` is the distance along the route.
-- `cost` is gallons × price, rounded half-up to cents. `total_fuel_cost` is the sum of the stop costs.
-- `total_gallons` = (distance − the free 500-mile tank) ÷ 10 mpg: here (2,793 − 500) ÷ 10 = 229.3.
+- `cost` is gallons × price, rounded half-up to cents. `start_tank` prices the fuel the truck starts with (see Assumptions). `total_fuel_cost` is the start tank plus the stop costs.
+- `total_gallons` = distance ÷ 10 mpg, always: here 2,793 ÷ 10 = 279.3.
 - `map_url` opens the map page for the same trip.
 
 ### Errors
@@ -153,7 +154,7 @@ The map page (Leaflet with OpenStreetMap tiles). It calls the API and draws the 
 
 ## Assumptions
 
-- **Free starting tank:** the truck starts with a full tank (500 miles) that is not charged, so a trip under 500 miles costs $0. Set `START_TANK_FREE=false` to start empty instead, with the first fuel priced at the first stop on the route.
+- **The starting tank is paid for:** the truck starts with a full tank (500 miles). The fuel it burns from that tank (all of it, or the whole trip if shorter) is priced at the cheapest stop within **25 miles** of the start; if none, at the average price in the start's state; otherwise at the average of all stops. So no trip costs $0, and `total_gallons` always equals distance ÷ mpg. This price is a fixed cost, so it does not change which stops along the route are cheapest.
 - **The truck arrives empty:** fuel is bought only for the miles that must be driven.
 - **Stop positions are town centres, not exact addresses or highway exits.** A stop counts if its town centre is within **10 miles** of the route line (`STOP_CORRIDOR_MILES`). The corridor is that wide because a town centre can sit a few miles from the interstate. Where several stops share a town centre, only the cheapest is used.
 - **The route is fixed:** it is the truck (`driving-hgv`) route OpenRouteService returns, and the plan never changes it to reach cheaper fuel.

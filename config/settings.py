@@ -48,11 +48,10 @@ ALLOWED_HOSTS = [h.strip() for h in os.environ.get("DJANGO_ALLOWED_HOSTS", "loca
 ORS_API_KEY = os.environ.get("ORS_API_KEY", "")
 ORS_TIMEOUT_SECONDS = env_positive_float("ORS_TIMEOUT_SECONDS", 15)
 
-# Fuel plan (see docs/REQUIREMENTS.md A1, A6, F9).
+# Fuel plan (see docs/REQUIREMENTS.md A6, F9).
 FUEL_RANGE_MILES = env_positive_float("FUEL_RANGE_MILES", 500)
 FUEL_MPG = env_positive_float("FUEL_MPG", 10)
 STOP_CORRIDOR_MILES = env_positive_float("STOP_CORRIDOR_MILES", 10)
-START_TANK_FREE = env_bool("START_TANK_FREE", True)
 
 # No admin, auth, sessions or models: the API is stateless and reads its stop data from files.
 INSTALLED_APPS = [

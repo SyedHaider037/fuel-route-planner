@@ -45,7 +45,7 @@
     <section id="result" hidden>
       <div class="totals">
         <div>Total fuel cost<strong id="cost"></strong></div>
-        <div>Fuel bought<strong id="gallons"></strong></div>
+        <div>Fuel used<strong id="gallons"></strong></div>
         <div>Distance<strong id="miles"></strong></div>
         <div>Fuel stops<strong id="count"></strong></div>
       </div>
@@ -113,7 +113,9 @@
       $("count").textContent = data.fuel_stops.length;
       const a = data.assumptions;
       $("assumptions").textContent = `Assumes a ${a.range_miles}-mile range at ${a.mpg} mpg, ` +
-        (a.start_tank_free ? "starting with a full tank that is not charged. " : "starting empty. ") +
+        `starting full. The starting tank (${data.start_tank.gallons} gal) is priced at ` +
+        `${money.format(data.start_tank.price_per_gallon)}/gal (${data.start_tank.priced_at.basis}) = ` +
+        `${money.format(data.start_tank.cost)}. ` +
         "Stop positions are town centres, not exact addresses.";
       $("result").hidden = false;
     }

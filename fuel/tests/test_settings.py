@@ -9,7 +9,6 @@ def test_tests_use_pinned_values():
     assert settings.FUEL_RANGE_MILES == 500
     assert settings.FUEL_MPG == 10
     assert settings.STOP_CORRIDOR_MILES == 10
-    assert settings.START_TANK_FREE is True
     assert settings.DEBUG is False
     assert settings.ORS_API_KEY == ""
 

@@ -42,26 +42,21 @@ class FuelPlan:
         return sum((p.cost for p in self.purchases), Decimal("0.00"))
 
 
-def plan_fuel(
-    stops: list[dict], distance_miles: float, *, range_miles: float, mpg: float, start_tank_free: bool
-) -> FuelPlan:
+def plan_fuel(stops: list[dict], distance_miles: float, *, range_miles: float, mpg: float) -> FuelPlan:
     """
-    Cheapest purchases for driving `distance_miles` past `stops` (dicts with "mile" and "price").
+    Cheapest purchases at `stops` (dicts with "mile" and "price") for driving `distance_miles`, starting with a
+    full tank.
+
+    The fuel already in the tank is a fixed cost (it is all burned, or the whole trip runs on it), so it does not
+    change which purchases are cheapest; the caller prices it (see fuel/trip.py). Here it counts as free.
 
     At each node: if a cheaper node lies within range, buy just enough to reach the nearest one; otherwise fill
     up and go to the cheapest node within range. The finish counts as cheapest, so the truck arrives empty.
-    With start_tank_free the truck starts full at no cost; otherwise it starts empty and buys at the start,
-    priced at the first stop on the route. Raises NoFuelInRange if any gap is longer than the range.
+    Raises NoFuelInRange if any gap is longer than the range.
     """
     on_route = sorted((s for s in stops if 0 <= s["mile"] < distance_miles), key=lambda s: (s["mile"], s["price"]))
-    if start_tank_free:
-        start = {"id": None, "name": "Start (full tank, not charged)", "mile": 0.0, "price": 0.0}
-        fuel = range_miles
-    else:
-        if not on_route:
-            raise NoFuelInRange(0.0, distance_miles, "No fuel stop on the route to price the starting fuel.")
-        start = {"id": None, "name": "Start (priced at the first stop)", "mile": 0.0, "price": on_route[0]["price"]}
-        fuel = 0.0
+    start = {"id": None, "name": "Start (full tank)", "mile": 0.0, "price": 0.0}
+    fuel = range_miles
     finish = {"id": None, "name": "Finish", "mile": distance_miles, "price": float("-inf")}
     nodes = [start, *on_route, finish]
 
@@ -84,7 +79,7 @@ def plan_fuel(
             in_reach = [j for j in ahead if nodes[j]["mile"] <= reach]
             target = min(in_reach, key=lambda j: (nodes[j]["price"], nodes[j]["mile"]))
             buy = range_miles - fuel
-        if buy > EPSILON_MILES:  # never at a free start: the tank is already full there
+        if buy > EPSILON_MILES:  # never at the start: the tank is already full there
             gallons = buy / mpg
             cost = (Decimal(str(gallons)) * Decimal(str(here["price"]))).quantize(CENT, rounding=ROUND_HALF_UP)
             purchases.append(Purchase(stop=here, gallons=gallons, cost=cost))

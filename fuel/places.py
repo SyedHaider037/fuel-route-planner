@@ -27,7 +27,8 @@ def resolve(text: str) -> ors.Location:
     query = " ".join(text.split())
     match = CITY_STATE.match(query)
     if match and match.group(2).upper() in US_STATES:
-        point = us_places().get((normalize_place(match.group(1)), match.group(2).upper()))
+        state = match.group(2).upper()
+        point = us_places().get((normalize_place(match.group(1)), state))
         if point:
-            return ors.Location(query=query, lat=point[0], lng=point[1])
+            return ors.Location(query=query, lat=point[0], lng=point[1], state=state)
     return ors.geocode(query)

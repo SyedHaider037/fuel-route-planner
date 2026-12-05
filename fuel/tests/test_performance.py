@@ -27,8 +27,7 @@ def test_stop_search_and_plan_take_under_200_ms():
     for _ in range(3):  # best of three, so a busy CI machine does not make it flaky
         began = time.perf_counter()
         stops = index.along_route(route, settings.STOP_CORRIDOR_MILES, 2800)
-        plan = plan_fuel(stops, 2800, range_miles=settings.FUEL_RANGE_MILES, mpg=settings.FUEL_MPG,
-                         start_tank_free=settings.START_TANK_FREE)
+        plan = plan_fuel(stops, 2800, range_miles=settings.FUEL_RANGE_MILES, mpg=settings.FUEL_MPG)
         best = min(best, time.perf_counter() - began)
     assert plan.purchases, "a 2,800-mile trip must buy fuel"
     assert best < 0.2, f"took {best * 1000:.0f} ms"

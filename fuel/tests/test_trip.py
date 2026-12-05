@@ -45,22 +45,29 @@ def test_plans_a_trip_with_one_ors_call(mocked):
     assert (stop["id"], stop["name"], stop["price_per_gallon"]) == (2, "CHEAP", 3.0)
     assert stop["mile"] == pytest.approx(240, abs=1)
     assert stop["gallons"] == pytest.approx(10.0, abs=0.01)
-    assert stop["cost"] == body["total_fuel_cost"] == 30.0
-    assert body["assumptions"] == {"range_miles": 500, "mpg": 10, "start_tank_free": True}
+    assert stop["cost"] == 30.0
+    # Amarillo has no stop within 25 miles and no TX stop here, so the 50-gallon starting tank is priced at the
+    # average of all stops: (4 + 3 + 1.5) / 3 = 2.8333 -> 141.67.
+    tank = body["start_tank"]
+    assert (tank["gallons"], tank["price_per_gallon"], tank["cost"]) == (50.0, 2.833, 141.67)
+    assert tank["priced_at"] == {"basis": "average price of all stops", "stop": None}
+    assert body["total_fuel_cost"] == 171.67
+    assert body["assumptions"] == {"range_miles": 500, "mpg": 10, "start_price_radius_miles": 25}
 
 
-def test_total_gallons_cover_the_distance_beyond_the_free_tank(mocked):
+def test_total_gallons_always_equal_distance_over_mpg(mocked):
     body = trip.plan_trip("Amarillo, TX", "Memphis, TN")
-    assert body["total_gallons"] == pytest.approx((600 - 500) / 10, abs=0.01)
+    assert body["total_gallons"] == pytest.approx(600 / 10, abs=0.01)
 
 
-def test_paid_start_is_listed_at_the_start(mocked):
-    with override_settings(START_TANK_FREE=False):
-        body = trip.plan_trip("Amarillo, TX", "Memphis, TN")
-    first = body["fuel_stops"][0]
-    assert first["id"] is None and first["mile"] == 0
-    assert (first["lat"], first["lng"]) == (body["start"]["lat"], body["start"]["lng"])
-    assert body["total_gallons"] == pytest.approx(60.0, abs=0.01)
+def test_a_trip_within_range_still_pays_for_its_fuel(mocked):
+    short = {"features": [{"geometry": {"coordinates": [[-100.0, 35.0], [-98.0, 35.0]]},
+                           "properties": {"summary": {"distance": 120 * ors.METERS_PER_MILE}}}]}
+    mocked.return_value = ok(short)
+    body = trip.plan_trip("Amarillo, TX", "Memphis, TN")
+    assert body["fuel_stops"] == []
+    assert body["start_tank"]["gallons"] == body["total_gallons"] == 12.0
+    assert body["total_fuel_cost"] == body["start_tank"]["cost"] > 0
 
 
 def test_same_place_is_refused_before_any_call(mocked):
@@ -72,3 +79,25 @@ def test_same_place_is_refused_before_any_call(mocked):
 def test_a_gap_beyond_the_range_propagates(mocked):
     with override_settings(FUEL_RANGE_MILES=200), pytest.raises(NoFuelInRange):
         trip.plan_trip("Amarillo, TX", "Memphis, TN")
+
+
+def test_start_price_prefers_the_cheapest_stop_near_the_start():
+    index = StopIndex([
+        {"id": 1, "name": "NEAR DEAR", "city": "A", "state": "OK", "price": 4.0, "lat": 35.0, "lng": -98.0},
+        {"id": 2, "name": "NEAR CHEAP", "city": "B", "state": "OK", "price": 3.5, "lat": 35.2, "lng": -98.0},
+        {"id": 3, "name": "FAR CHEAPEST", "city": "C", "state": "OK", "price": 2.0, "lat": 36.0, "lng": -98.0},
+    ])
+    price, how = index.start_price(35.0, -98.0, "OK")
+    assert price == 3.5 and how["stop"]["id"] == 2 and how["stop"]["miles_from_start"] == pytest.approx(13.8, abs=0.1)
+
+
+def test_start_price_falls_back_to_the_state_then_the_overall_average():
+    index = StopIndex([
+        {"id": 1, "name": "X", "city": "A", "state": "OK", "price": 3.0, "lat": 35.0, "lng": -98.0},
+        {"id": 2, "name": "Y", "city": "B", "state": "OK", "price": 4.0, "lat": 36.0, "lng": -97.0},
+        {"id": 3, "name": "Z", "city": "C", "state": "TX", "price": 5.0, "lat": 32.0, "lng": -97.0},
+    ])
+    price, how = index.start_price(34.0, -100.0, "ok")
+    assert price == 3.5 and how["basis"].startswith("average price in OK")
+    price, how = index.start_price(34.0, -100.0, None)
+    assert price == pytest.approx(4.0) and how["basis"] == "average price of all stops"

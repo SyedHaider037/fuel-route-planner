@@ -1,7 +1,7 @@
 # Requirements
 
 ## Assumptions
-- **A1.** The truck starts with a full tank (500 miles of fuel). That fuel is not charged. A setting, `START_TANK_FREE` (default `true`), turns this off: when it is `false`, the truck starts empty and buys its first fuel at the start, priced at the first stop on the route.
+- **A1.** The truck starts with a full tank (500 miles of fuel) and arrives empty, so every mile driven is paid for: `total_gallons` always equals distance ÷ mpg, and no trip costs $0. The fuel in the starting tank (the whole tank, or the whole trip if it is shorter than the range) is priced at the cheapest stop within 25 miles of the start; if there is none, at the average price of the stops in the start's state; failing that, at the average of all stops. It is shown as its own `start_tank` line. Because that fuel is a fixed cost, its price does not change which purchases along the route are cheapest, so the planner still treats it as already in the tank.
 - **A2.** The truck arrives at the finish with an empty tank. Fuel is bought only for the miles it has to drive.
 - **A3.** **Every stop position is the centre of its town, not the stop's exact address or highway exit.** The centre comes from the internal point of the town in the 2026 US Census Gazetteer places file. If that file has no match, it comes from the county-subdivisions file (townships), and after that from a one-time OpenRouteService geocoding result for the town (F15). The street address and exit are not used.
 - **A4.** The route is fixed: it is the one route OpenRouteService returns for a truck (`driving-hgv`). The detour from the route to a stop is ignored.
@@ -29,14 +29,15 @@
     ],
     "total_gallons": 46.74,
     "total_fuel_cost": 140.56,
-    "assumptions": {"range_miles": 500, "mpg": 10, "start_tank_free": true},
+    "start_tank": {"gallons": 50.0, "price_per_gallon": 3.099, "cost": 154.95, "priced_at": {"basis": "...", "stop": {...}}},
+    "assumptions": {"range_miles": 500, "mpg": 10, "start_price_radius_miles": 25},
     "map_url": "/?start=Chicago%2C+IL&finish=Dallas%2C+TX"
   }
   ```
   The `geometry` is GeoJSON, with coordinates as `[lng, lat]`.
 - **F5.** `fuel_stops` are ordered by `mile`, which is the distance along the route. Only stops where fuel is bought are listed.
 - **F6.** Money is in US dollars. Each stop's `cost` is rounded to cents, and `total_fuel_cost` is the sum of the rounded stop costs. Gallons and miles are rounded to 2 and 1 decimal places.
-- **F7.** A trip shorter than the range returns an empty `fuel_stops` list and a total of `0.00` when `START_TANK_FREE` is on.
+- **F7.** A trip shorter than the range returns an empty `fuel_stops` list, and its whole cost is the `start_tank` line (never 0.00).
 - **F8.** `GET /` serves a map page. It takes `start` and `finish` from the form or the query string, calls the API, and draws the route, the fuel stops (with price and gallons in popups) and the total.
 
 ### Fuel plan
@@ -87,7 +88,7 @@
 - **T1.** All tests run offline: OpenRouteService is mocked and no API key is needed.
 - **T2. Data preparation:** a small CSV fixture covers trimming, both duplicate rules, keeping the lowest price, odd-price flagging, non-US rows, name normalisation, both Census files, the fallback file and the unplaced list. The geocoding command is tested with HTTP mocked: the state rule, the name rule, and stopping on a rate limit and resuming.
 - **T3. Stop index:** a synthetic route checks the corridor filter, the mile marker of each stop, and the order of the stops.
-- **T4. Fuel planner:** hand-calculated cases cover a trip under the range (no stops), a cheaper stop ahead (buy just enough), no cheaper stop ahead (fill up), a gap longer than the range (error), `START_TANK_FREE` off, and the invariants: fuel stays between 0 and the range, total = the sum of the stop costs, and gallons bought = (distance − free starting fuel) / mpg.
+- **T4. Fuel planner:** hand-calculated cases cover a trip under the range (no stops), a cheaper stop ahead (buy just enough), no cheaper stop ahead (fill up), a gap longer than the range (error), and the invariants: fuel stays between 0 and the range, total = the sum of the stop costs, and gallons bought = (distance − free starting fuel) / mpg.
 - **T5. Route client:** request shape, call count for "City, ST" input (1 call), cache hit (0 calls), timeout, HTTP error, no-route response, and malformed JSON.
 - **T6. API:** a happy path with the full response shape, and one test per error row in F12.
 - **T7.** `python manage.py check` and the tests pass in CI on every push.

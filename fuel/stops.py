@@ -12,6 +12,7 @@ from django.conf import settings
 EARTH_RADIUS_MILES = 3958.8
 MILES_PER_DEGREE = EARTH_RADIUS_MILES * np.pi / 180  # along a meridian
 SEGMENTS_PER_CHUNK = 64  # each chunk only checks the stops inside its own bounding box
+START_PRICE_RADIUS_MILES = 25  # the starting tank is priced at the cheapest stop this close to the start
 
 
 def haversine_miles(lat1, lng1, lat2, lng2):
@@ -26,6 +27,7 @@ class StopIndex:
         self.lat = np.array([s["lat"] for s in stops], dtype=float)
         self.lng = np.array([s["lng"] for s in stops], dtype=float)
         self.price = np.array([s["price"] for s in stops], dtype=float)
+        self.state = np.array([s.get("state") or "" for s in stops])
 
     @classmethod
     def from_csv(cls, path: Path) -> StopIndex:
@@ -102,6 +104,28 @@ class StopIndex:
             for i in cheapest_here.values()
         ]
         return sorted(found, key=lambda s: (s["mile"], s["price"]))
+
+
+    def start_price(self, lat: float, lng: float, state: str | None) -> tuple[float, dict]:
+        """
+        (price per gallon, how it was chosen) for the fuel already in the tank at the start: the cheapest stop within
+        START_PRICE_RADIUS_MILES of the start; else the average price in the start's state; else the overall average.
+        """
+        distance = haversine_miles(lat, lng, self.lat, self.lng)
+        near = np.flatnonzero(distance <= START_PRICE_RADIUS_MILES)
+        if len(near):
+            i = near[np.lexsort((distance[near], self.price[near]))[0]]  # cheapest, then nearest
+            stop = self.stops[i]
+            return float(self.price[i]), {
+                "basis": f"cheapest stop within {START_PRICE_RADIUS_MILES} miles of the start",
+                "stop": {"id": stop["id"], "name": stop["name"], "city": stop.get("city"), "state": stop.get("state"),
+                         "miles_from_start": round(float(distance[i]), 1)},
+            }
+        in_state = self.price[self.state == (state or "").upper()] if state else self.price[:0]
+        if len(in_state):
+            return float(in_state.mean()), {"basis": f"average price in {state.upper()} (no stop within "
+                                                     f"{START_PRICE_RADIUS_MILES} miles)", "stop": None}
+        return float(self.price.mean()), {"basis": "average price of all stops", "stop": None}
 
 
 @cache

@@ -13,8 +13,8 @@ def s(id_, mile, price):
     return {"id": id_, "name": f"S{id_}", "mile": mile, "price": price}
 
 
-def plan(stops, distance, free=True, range_miles=500, mpg=10):
-    return plan_fuel(stops, distance, range_miles=range_miles, mpg=mpg, start_tank_free=free)
+def plan(stops, distance, range_miles=500, mpg=10):
+    return plan_fuel(stops, distance, range_miles=range_miles, mpg=mpg)
 
 
 def bought(result):
@@ -61,17 +61,6 @@ def test_gap_longer_than_range_fails(stops, distance, gap_mile):
     assert err.value.mile == gap_mile
 
 
-def test_paid_start_buys_at_the_start_at_the_first_stop_price():
-    result = plan([s("A", 100, 3.2)], 300, free=False)
-    assert bought(result) == [(None, 30.0, Decimal("96.00"))]
-    assert result.purchases[0].stop["mile"] == 0
-
-
-def test_paid_start_needs_a_stop_to_price_the_fuel():
-    with pytest.raises(NoFuelInRange):
-        plan([], 300, free=False)
-
-
 def test_stops_off_the_ends_of_the_route_are_ignored():
     result = plan([s("past", 950, 1.0), s("B", 450, 3.0)], 900)
     assert [p.stop["id"] for p in result.purchases] == ["B"]
@@ -79,9 +68,9 @@ def test_stops_off_the_ends_of_the_route_are_ignored():
 
 @pytest.mark.parametrize("price, cost", [(3.002, "3.75"), (3.006, "3.76"), (3.012, "3.77")])
 def test_cost_is_rounded_half_up_to_cents(price, cost):
-    # Paid start, 12.5 miles at 10 mpg: the start buys 1.25 gal. 1.25 x 3.012 = 3.765 exactly: half-up gives
-    # 3.77 (banker's rounding would give 3.76).
-    result = plan([s("A", 5, price)], 12.5, free=False)
+    # Range 12.5: the truck reaches A (mile 12.5) empty and buys the last 12.5 miles = 1.25 gal. 1.25 x 3.012 = 3.765
+    # exactly: half-up gives 3.77 (banker's rounding would give 3.76).
+    result = plan([s("A", 12.5, price)], 25, range_miles=12.5)
     assert result.purchases[0].gallons == 1.25
     assert result.purchases[0].cost == Decimal(cost)
 
@@ -104,14 +93,12 @@ def test_invariants_on_random_routes(seed):
     rng = random.Random(seed)
     distance = rng.uniform(600, 3000)
     stops = [s(i, rng.uniform(0, distance), rng.uniform(2.7, 4.5)) for i in range(int(distance / 40))]
-    for free in (True, False):
-        result = plan(stops, distance, free=free)
-        levels = simulate(result, stops, distance, 500, 500 if free else 0)
-        assert all(-1e-6 <= level <= 500 + 1e-6 for level in levels)
-        assert levels[-2] == pytest.approx(0, abs=1e-6)  # arrives empty
-        free_miles = 500 if free else 0
-        assert result.total_gallons == pytest.approx((distance - free_miles) / 10)
-        assert result.total_cost == sum(p.cost for p in result.purchases)
+    result = plan(stops, distance)
+    levels = simulate(result, stops, distance, 500, 500)
+    assert all(-1e-6 <= level <= 500 + 1e-6 for level in levels)
+    assert levels[-2] == pytest.approx(0, abs=1e-6)  # arrives empty
+    assert result.total_gallons == pytest.approx((distance - 500) / 10)  # the starting tank covers 500 miles
+    assert result.total_cost == sum(p.cost for p in result.purchases)
 
 
 def brute_force_cost(stops, distance, range_miles, start_fuel, start_price):
@@ -136,13 +123,11 @@ def test_greedy_matches_brute_force_optimum(seed):
     rng = random.Random(seed)
     range_miles, distance = 10, rng.randint(11, 40)
     stops = [s(i, m, rng.randint(1, 9)) for i, m in enumerate(sorted(rng.sample(range(1, distance), rng.randint(1, 8))))]
-    free = seed % 2 == 0
+    # The starting tank is full and already paid for (fuel/trip.py prices it), so it is free here.
     try:
-        result = plan_fuel(stops, distance, range_miles=range_miles, mpg=1, start_tank_free=free)
+        result = plan_fuel(stops, distance, range_miles=range_miles, mpg=1)
     except NoFuelInRange:
-        assert brute_force_cost(stops, distance, range_miles, range_miles if free else 0,
-                                0 if free else stops[0]["price"]) == float("inf")
+        assert brute_force_cost(stops, distance, range_miles, range_miles, 0) == float("inf")
         return
     greedy = sum(p.gallons * p.stop["price"] for p in result.purchases)
-    optimum = brute_force_cost(stops, distance, range_miles, range_miles if free else 0, 0 if free else stops[0]["price"])
-    assert greedy == pytest.approx(optimum)
+    assert greedy == pytest.approx(brute_force_cost(stops, distance, range_miles, range_miles, 0))
