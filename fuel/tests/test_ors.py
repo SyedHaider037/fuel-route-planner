@@ -99,13 +99,69 @@ def test_malformed_responses(resp):
         ors.directions(CHICAGO, DALLAS)
 
 
-def test_missing_key_is_a_config_error():
+def test_geocoding_without_a_key_is_a_config_error():
     with (
         override_settings(ORS_API_KEY=""), mock.patch.object(ors.requests, "request") as call,
         pytest.raises(OrsConfigError),
     ):
-        ors.directions(CHICAGO, DALLAS)
+        ors.geocode("1600 Pennsylvania Ave, Washington, DC")
     call.assert_not_called()
+
+
+def osrm_body(coords=([-87.63, 41.88], [-96.80, 32.78]), meters=1_600_000.0):
+    return {"code": "Ok", "routes": [{"geometry": {"type": "LineString", "coordinates": list(coords)},
+                                      "distance": meters}]}
+
+
+def test_without_a_key_routing_uses_the_osrm_demo_server_only():
+    with override_settings(ORS_API_KEY=""),             mock.patch.object(ors.requests, "request", return_value=reply(body=osrm_body())) as call:
+        route = ors.directions(CHICAGO, DALLAS)
+    assert call.call_count == 1
+    method, url = call.call_args.args
+    assert (method, url) == ("GET", "https://router.project-osrm.org/route/v1/driving/-87.63,41.88;-96.8,32.78")
+    assert "Authorization" not in call.call_args.kwargs["headers"]  # the ORS key never goes to OSRM
+    assert route.provider == "osrm-demo"
+    assert route.distance_miles == pytest.approx(994.2, abs=0.1)
+
+
+@pytest.mark.parametrize("ors_failure", [requests.Timeout(), reply(500, {}), reply(503, {"error": "down"})])
+def test_ors_timeout_or_5xx_falls_back_to_osrm(ors_failure):
+    effects = [ors_failure, reply(body=osrm_body())]
+    with mock.patch.object(ors.requests, "request", side_effect=effects) as call:
+        route = ors.directions(CHICAGO, DALLAS)
+    assert call.call_count == 2 and route.provider == "osrm-demo"
+
+
+@pytest.mark.parametrize("ors_failure, raised", [(reply(403, {"error": "Access denied"}), OrsError),
+                                                 (reply(429, {"error": "quota"}), OrsError),
+                                                 (reply(404, {"error": {"code": 2009}}), NoRoute)])
+def test_other_ors_failures_do_not_fall_back(ors_failure, raised):
+    with mock.patch.object(ors.requests, "request", return_value=ors_failure) as call, pytest.raises(raised):
+        ors.directions(CHICAGO, DALLAS)
+    assert call.call_count == 1
+
+
+def test_no_fallback_when_the_request_has_used_its_three_calls():
+    token = ors.CALLS.set(["Geocoding", "Geocoding"])  # two free-text places already geocoded
+    try:
+        with mock.patch.object(ors.requests, "request", side_effect=requests.Timeout()) as call,                 pytest.raises(OrsTimeout):
+            ors.directions(CHICAGO, DALLAS)
+        assert call.call_count == 1 and ors.CALLS.get() == ["Geocoding", "Geocoding", "Directions"]
+    finally:
+        ors.CALLS.reset(token)
+
+
+@pytest.mark.parametrize("osrm, raised", [(reply(400, {"code": "NoRoute", "message": "Impossible route"}), NoRoute),
+                                          (reply(500, {}), OrsError), (reply(body={"code": "TooBig"}), OrsError)])
+def test_osrm_failures(osrm, raised):
+    with override_settings(ORS_API_KEY=""), mock.patch.object(ors.requests, "request", return_value=osrm),             pytest.raises(raised):
+        ors.directions(CHICAGO, DALLAS)
+
+
+def test_a_fallback_route_is_cached_briefly():
+    with override_settings(ORS_API_KEY=""),             mock.patch.object(ors.requests, "request", return_value=reply(body=osrm_body())),             mock.patch.object(ors.cache, "set") as cache_set:
+        ors.directions(CHICAGO, DALLAS)
+    assert cache_set.call_args.args[2] == ors.FALLBACK_CACHE_SECONDS
 
 
 def test_geocode_restricts_to_the_usa():
@@ -149,7 +205,7 @@ def test_a_different_route_is_not_served_from_the_cache():
 
 
 def test_failures_are_not_cached():
-    with mock.patch.object(ors.requests, "request", side_effect=[reply(500, {}), reply(body=route_body())]) as call:
+    with mock.patch.object(ors.requests, "request", side_effect=[reply(403, {}), reply(body=route_body())]) as call:
         with pytest.raises(OrsError):
             ors.directions(CHICAGO, DALLAS)
         ors.directions(CHICAGO, DALLAS)  # the failure was not cached, so this calls again

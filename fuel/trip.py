@@ -94,6 +94,7 @@ def _plan(start_text: str, finish_text: str, began: float) -> dict:
             "ors_calls": calls,
             "cached": calls == 0,  # everything came from the cache: no map-API call for this request
             "server_ms": round((time.perf_counter() - began) * 1000),
+            "route_provider": route.provider,  # "openrouteservice", or "osrm-demo" for the keyless fallback
         },
         "route": {  # last: by far the largest part
             "distance_miles": round(route.distance_miles, 1),

@@ -74,7 +74,7 @@ Copy `.env.example` to `.env`. `.env` is ignored by git and never baked into the
 | `DJANGO_SECRET_KEY` | Django secret key. Required unless `DJANGO_DEBUG` is on. |
 | `DJANGO_DEBUG` | Debug mode (`true` or `false`). Off when not set. |
 | `DJANGO_ALLOWED_HOSTS` | Comma-separated host names the server answers to. |
-| `ORS_API_KEY` | OpenRouteService API key. Without it, route requests return 500 `INTERNAL_ERROR`. |
+| `ORS_API_KEY` | OpenRouteService API key. Without it, "City, ST" and "lat,lng" trips are routed by the OSRM demo fallback, and free text returns 503 `GEOCODER_UNAVAILABLE`. |
 | `ORS_TIMEOUT_SECONDS` | Timeout for each OpenRouteService call. |
 | `API_THROTTLE_RATE` | Requests allowed per client IP, such as `30/min` (the default). |
 | `FUEL_RANGE_MILES` | Miles the truck can drive on a full tank. |
@@ -132,6 +132,10 @@ Response `200`, shortened from a real run:
 - `distance_from_route_miles` is how far the stop's town centre is from the route line; `detour_miles` and `detour_cost` show the trip off the route and back. They are information only (see Limits).
 - `map_url` opens the map page for the same trip.
 
+### Keyless fallback (OSRM demo server)
+
+Routing falls back to the public OSRM demo server (`router.project-osrm.org`) when `ORS_API_KEY` is empty, or when the OpenRouteService directions call times out or fails with a 5xx. It is only for points that are already resolved ("City, ST" or "lat,lng"; free text still needs the ORS geocoder), and only while the request has made fewer than 3 map-API calls. `meta.route_provider` says which service answered (`openrouteservice` or `osrm-demo`). The OSRM demo server is a free community service with a **car** profile, no uptime promise and a fair-use limit of about one request a second: it keeps a demo working, and must not be relied on in production. A fallback route is cached for 10 minutes instead of 24 hours.
+
 ### Errors
 
 Every error has the shape `{"error": {"code": "...", "message": "..."}}`.
@@ -147,9 +151,10 @@ Every error has the shape `{"error": {"code": "...", "message": "..."}}`.
 | No truck route between the points (e.g. Honolulu to Dallas) | 422 | `NO_ROUTE` |
 | A stretch with no fuel stop longer than the range | 422 | `NO_FUEL_IN_RANGE` |
 | More requests than `API_THROTTLE_RATE` from one IP (a `Retry-After` header says when to retry) | 429 | `THROTTLED` |
-| OpenRouteService timed out | 504 | `UPSTREAM_TIMEOUT` |
+| Free text needs geocoding but the server has no `ORS_API_KEY` | 503 | `GEOCODER_UNAVAILABLE` |
+| OpenRouteService timed out, and the fallback could not be used | 504 | `UPSTREAM_TIMEOUT` |
 | OpenRouteService failed, answered badly, or is over its quota | 502 | `UPSTREAM_ERROR` |
-| API key missing, or anything unexpected (logged, no details returned) | 500 | `INTERNAL_ERROR` |
+| Anything unexpected (logged, no details returned) | 500 | `INTERNAL_ERROR` |
 
 ### `GET /`
 

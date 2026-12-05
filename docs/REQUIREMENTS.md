@@ -59,9 +59,13 @@
 | A location is not found or is outside the USA | 422 | `LOCATION_NOT_FOUND` |
 | OpenRouteService finds no route | 422 | `NO_ROUTE` |
 | A gap with no fuel is longer than the range | 422 | `NO_FUEL_IN_RANGE` |
-| OpenRouteService times out | 504 | `UPSTREAM_TIMEOUT` |
+| More requests than `API_THROTTLE_RATE` from one IP | 429 | `THROTTLED` |
+| Free text needs geocoding but `ORS_API_KEY` is empty | 503 | `GEOCODER_UNAVAILABLE` |
+| OpenRouteService times out (and no fallback is possible) | 504 | `UPSTREAM_TIMEOUT` |
 | OpenRouteService returns an error or a bad response, or is over its quota | 502 | `UPSTREAM_ERROR` |
-| The API key is missing, or anything unexpected | 500 | `INTERNAL_ERROR` (logged, with no details in the response) |
+| Anything unexpected | 500 | `INTERNAL_ERROR` (logged, with no details in the response) |
+
+- **F17.** **Keyless fallback (demo only).** Routing falls back to the public OSRM demo server (`router.project-osrm.org`) when `ORS_API_KEY` is empty, or when the OpenRouteService directions call times out or fails with a 5xx. It is only for points that are already resolved ("City, ST" or "lat,lng"; free text still needs the ORS geocoder), and only while the request has made fewer than 3 map-API calls. `meta.route_provider` says which service answered (`openrouteservice` or `osrm-demo`). The OSRM demo server is a free community service with a **car** profile, no uptime promise and a fair-use limit of about one request a second: it keeps a demo working, and must not be relied on in production. A fallback route is cached for 10 minutes instead of 24 hours.
 
 ### Data preparation
 - **F13.** A management command, `prepare_stops`, turns `data/fuel_prices.csv`, the two Census files and `data/fallback_places.csv` into three files: `data/stops.csv` (one row per placed stop, with town-centre coordinates), `data/us_places.csv` (town, state, lat, lng, used for F3) and `data/unplaced_stops.csv`. All three are committed, so the API never needs the command to run.

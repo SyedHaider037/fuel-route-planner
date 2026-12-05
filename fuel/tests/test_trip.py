@@ -126,3 +126,16 @@ def test_detour_is_shown_but_not_added_to_the_totals(mocked):
     assert stop["detour_miles"] == pytest.approx(2 * stop["distance_from_route_miles"], abs=0.1)
     assert stop["detour_cost"] == pytest.approx(stop["detour_miles"] / 10 * 3.0, abs=0.02)
     assert body["summary"]["total_fuel_cost"] == round(body["start_tank"]["cost"] + stop["cost"], 2)
+
+
+def test_without_a_key_a_city_state_trip_is_routed_by_the_osrm_fallback(mocked):
+    osrm = {"code": "Ok", "routes": [{"geometry": ROUTE["features"][0]["geometry"], "distance": 600 * ors.METERS_PER_MILE}]}
+    mocked.return_value = ok(osrm)
+    with override_settings(ORS_API_KEY=""):
+        body = trip.plan_trip("Amarillo, TX", "Memphis, TN")
+    assert body["meta"]["route_provider"] == "osrm-demo" and body["meta"]["ors_calls"] == 1
+    assert body["summary"]["fuel_stop_count"] == 1
+
+
+def test_the_provider_is_openrouteservice_normally(mocked):
+    assert trip.plan_trip("Amarillo, TX", "Memphis, TN")["meta"]["route_provider"] == "openrouteservice"

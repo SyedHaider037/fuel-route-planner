@@ -66,9 +66,10 @@ def route(request: Request) -> Response:
         return error(status.HTTP_422_UNPROCESSABLE_ENTITY, "NO_FUEL_IN_RANGE", str(exc))
     except OrsTimeout:
         return error(status.HTTP_504_GATEWAY_TIMEOUT, "UPSTREAM_TIMEOUT", "The routing service timed out. Try again.")
-    except OrsConfigError:
-        logger.error("ORS_API_KEY is not set; route requests cannot be served.")
-        return error(status.HTTP_500_INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", "Unexpected server error.")
+    except OrsConfigError:  # routing falls back to OSRM without a key, so only geocoding free text gets here
+        logger.warning("ORS_API_KEY is not set; free-text locations cannot be geocoded.")
+        return error(status.HTTP_503_SERVICE_UNAVAILABLE, "GEOCODER_UNAVAILABLE",
+                     'This server has no geocoder key. Write locations as "City, ST" or "lat,lng".')
     except OrsError as exc:
         logger.warning("Routing service failed: %s", exc)  # never contains the key: it is only sent as a header
         return error(status.HTTP_502_BAD_GATEWAY, "UPSTREAM_ERROR",

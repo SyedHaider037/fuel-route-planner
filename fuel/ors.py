@@ -1,4 +1,7 @@
-"""OpenRouteService (api.heigit.org) client. The old api.openrouteservice.org host is shut down."""
+"""
+OpenRouteService (api.heigit.org) client, plus a keyless routing fallback to the public OSRM demo server.
+The old api.openrouteservice.org host is shut down.
+"""
 
 from __future__ import annotations
 
@@ -19,6 +22,14 @@ METERS_PER_MILE = 1609.344
 # than the 6,000 km limit, 2009 no route found, 2010 a point is too far from any road.
 NO_ROUTE_CODES = {2004, 2009, 2010}
 CACHE_SECONDS = 24 * 60 * 60  # successful answers only; failures are never cached
+
+# Fallback for routing only, used when there is no ORS key or ORS times out or fails with a 5xx. It is the public
+# OSRM demo server: a car profile, no uptime promise, fair use only (about 1 request a second). Not for production.
+OSRM_ROUTE_URL = "https://router.project-osrm.org/route/v1/driving"
+OSRM_NO_ROUTE_CODES = {"NoRoute", "NoSegment"}
+FALLBACK_CACHE_SECONDS = 10 * 60  # short, so a brief ORS outage does not pin a car route for a day
+MAX_CALLS_PER_REQUEST = 3
+PROVIDER_ORS, PROVIDER_OSRM = "openrouteservice", "osrm-demo"
 
 
 class OrsError(RuntimeError):
@@ -49,6 +60,7 @@ class LocationNotFound(OrsError):
 class Route:
     coordinates: list[list[float]]  # GeoJSON [lng, lat] pairs
     distance_miles: float
+    provider: str = PROVIDER_ORS
 
 
 @dataclass(frozen=True)
@@ -69,11 +81,11 @@ def _api_key() -> str:
 CALLS: ContextVar[list | None] = ContextVar("ors_calls", default=None)
 
 
-def _send(method: str, url: str, what: str, **kwargs) -> dict:
-    """One HTTP call; returns the JSON body. The key is only ever in the Authorization header."""
+def _send(method: str, url: str, what: str, *, auth: bool = True, **kwargs) -> dict:
+    """One HTTP call; returns the JSON body. The ORS key is only ever in the Authorization header."""
+    headers = {"Authorization": _api_key()} if auth else {}
     if (calls := CALLS.get()) is not None:
         calls.append(what)
-    headers = {"Authorization": _api_key(), **kwargs.pop("headers", {})}
     try:
         resp = requests.request(method, url, headers=headers, timeout=settings.ORS_TIMEOUT_SECONDS, **kwargs)
     except requests.Timeout as exc:
@@ -89,6 +101,8 @@ def _send(method: str, url: str, what: str, **kwargs) -> dict:
         code = error.get("code") if isinstance(error, dict) else None
         if url == DIRECTIONS_URL and (resp.status_code == 404 or code in NO_ROUTE_CODES):
             raise NoRoute("No truck route between these locations.", status=resp.status_code)
+        if url.startswith(OSRM_ROUTE_URL) and isinstance(body, dict) and body.get("code") in OSRM_NO_ROUTE_CODES:
+            raise NoRoute("No route between these locations.", status=resp.status_code)
         raise OrsError(f"{what} returned HTTP {resp.status_code}.", status=resp.status_code)
     if not isinstance(body, dict):
         raise OrsError(f"{what} returned invalid JSON.")
@@ -122,12 +136,22 @@ def geocode(text: str) -> Location:
 
 
 def directions(start: Location, finish: Location) -> Route:
-    """One driving-hgv directions call (none if cached): the route line as GeoJSON coordinates and its miles."""
+    """
+    The route line as GeoJSON coordinates and its miles (no call if cached): one ORS driving-hgv call, or the OSRM
+    demo server when there is no ORS key or ORS times out or fails with a 5xx, if the request has a call to spare.
+    """
     key = _cache_key("route", f"{start.lng:.4f},{start.lat:.4f};{finish.lng:.4f},{finish.lat:.4f}")
     route = cache.get(key)
     if route is None:
-        route = _fetch_route(start, finish)
-        cache.set(key, route, CACHE_SECONDS)
+        try:
+            route = _fetch_route(start, finish)
+        except OrsError as exc:
+            calls = CALLS.get()
+            ors_down = isinstance(exc, (OrsConfigError, OrsTimeout)) or (exc.status or 0) >= 500
+            if not ors_down or (calls is not None and len(calls) >= MAX_CALLS_PER_REQUEST):
+                raise
+            route = _fetch_osrm_route(start, finish)
+        cache.set(key, route, CACHE_SECONDS if route.provider == PROVIDER_ORS else FALLBACK_CACHE_SECONDS)
     return route
 
 
@@ -147,8 +171,27 @@ def _fetch_route(start: Location, finish: Location) -> Route:
         raise OrsError("Directions response is missing the route.") from exc
     if not isinstance(coordinates, list) or len(coordinates) < 2:
         raise OrsError("Directions response has no route line.")
+    return Route(coordinates=_rounded(coordinates), distance_miles=meters / METERS_PER_MILE)
+
+
+def _fetch_osrm_route(start: Location, finish: Location) -> Route:
+    url = f"{OSRM_ROUTE_URL}/{start.lng},{start.lat};{finish.lng},{finish.lat}"
+    body = _send("GET", url, "OSRM route", auth=False, params={"overview": "full", "geometries": "geojson"})
+    if body.get("code") != "Ok":
+        raise OrsError(f"OSRM route answered {body.get('code')!r}.")
     try:
-        coordinates = [[round(float(p[0]), 5), round(float(p[1]), 5)] for p in coordinates]  # 5 decimals is ~1 m
+        route = body["routes"][0]
+        coordinates = route["geometry"]["coordinates"]
+        meters = float(route["distance"])
+    except (KeyError, IndexError, TypeError, ValueError) as exc:
+        raise OrsError("OSRM response is missing the route.") from exc
+    if not isinstance(coordinates, list) or len(coordinates) < 2:
+        raise OrsError("OSRM response has no route line.")
+    return Route(coordinates=_rounded(coordinates), distance_miles=meters / METERS_PER_MILE, provider=PROVIDER_OSRM)
+
+
+def _rounded(coordinates: list) -> list[list[float]]:
+    try:
+        return [[round(float(p[0]), 5), round(float(p[1]), 5)] for p in coordinates]  # 5 decimals is ~1 m
     except (IndexError, TypeError, ValueError) as exc:
         raise OrsError("Directions response has a bad route line.") from exc
-    return Route(coordinates=coordinates, distance_miles=meters / METERS_PER_MILE)

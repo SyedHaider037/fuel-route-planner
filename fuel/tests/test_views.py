@@ -136,11 +136,12 @@ def test_upstream_error(client, ors_call, reply):
     assert "test-key" not in response.content.decode()
 
 
-def test_missing_api_key_is_a_500_without_details(client, ors_call):
+def test_free_text_without_an_api_key_is_a_clear_503(client, ors_call):
     with override_settings(ORS_API_KEY=""):
-        response = post(client, {"start": "Amarillo, TX", "finish": "Memphis, TN"})
-    assert response.status_code == 500
-    assert response.json()["error"] == {"code": "INTERNAL_ERROR", "message": "Unexpected server error."}
+        response = post(client, {"start": "1600 Pennsylvania Ave, Washington, DC", "finish": "Memphis, TN"})
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "GEOCODER_UNAVAILABLE"
+    ors_call.assert_not_called()
 
 
 def test_unexpected_error_is_a_logged_500(client, ors_call, caplog):
