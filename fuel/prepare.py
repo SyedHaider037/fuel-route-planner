@@ -15,14 +15,16 @@ MIN_PRICE, MAX_PRICE = 1.0, 10.0  # dollars per gallon; anything outside is flag
 STOP_FIELDS = ["id", "name", "address", "city", "state", "price", "lat", "lng"]
 PLACE_FIELDS = ["name", "state", "lat", "lng"]
 
-CENSUS_PLACES_URL = (
-    "https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2026_Gazetteer/2026_Gaz_place_national.zip"
-)
-# Census type words at the end of a place name (case-sensitive: "Carson City" keeps its "City"). Longest first.
+GAZETTEER_URL = "https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2026_Gazetteer/"
+CENSUS_PLACES_URL = GAZETTEER_URL + "2026_Gaz_place_national.zip"
+CENSUS_COUSUBS_URL = GAZETTEER_URL + "2026_Gaz_cousubs_national.zip"
+# Census type words at the end of a place or county-subdivision name (case-sensitive: "Carson City" keeps its
+# "City"). Longest first.
 _CENSUS_SUFFIXES = (
     " city and borough", " metropolitan government", " consolidated government", " unified government",
-    " metro government", " urban county", " municipality", " zona urbana", " corporation", " comunidad",
-    " borough", " village", " city", " town", " CDP",
+    " charter township", " metro government", " urban county", " municipality", " zona urbana", " corporation",
+    " plantation", " comunidad", " township", " precinct", " district", " borough", " village", " subarea",
+    " city", " town", " CDP", " CCD", " UT",
 )
 _PARENS = re.compile(r"\s*\(([^)]*)\)")
 _ABBREVIATIONS = {"st": "saint", "ste": "sainte", "ft": "fort", "mt": "mount"}
@@ -138,7 +140,7 @@ def census_names(raw_name: str) -> tuple[str, list[str]]:
 
 def load_census_places(path: Path) -> dict[tuple[str, str], tuple[float, float]]:
     """
-    (normalized name, state) -> (lat, lng) from the pipe-delimited Gazetteer places file.
+    (normalized name, state) -> (lat, lng) from a pipe-delimited Gazetteer file (places or county subdivisions).
 
     Main names beat aliases; among equals the place with the larger land area wins.
     """
@@ -147,7 +149,7 @@ def load_census_places(path: Path) -> dict[tuple[str, str], tuple[float, float]]
     with open(path, newline="", encoding="utf-8") as f:
         for row in csv.DictReader(f, delimiter="|"):
             state = row["USPS"].strip()
-            if state not in US_STATES:
+            if state not in US_STATES or row["NAME"].startswith("County subdivisions not defined"):
                 continue
             point = (float(row["INTPTLAT"]), float(row["INTPTLONG"]), float(row["ALAND"]))
             name, aliases = census_names(row["NAME"].strip())

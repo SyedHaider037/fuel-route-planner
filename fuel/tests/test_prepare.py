@@ -85,6 +85,8 @@ def test_normalize_place_keeps_different_towns_apart():
 @pytest.mark.parametrize("raw, main, aliases", [
     ("Abbeville city", "Abbeville", []),
     ("Abanda CDP", "Abanda", []),
+    ("Redford charter township", "Redford", []),
+    ("Autaugaville CCD", "Autaugaville", []),
     ("Carson City", "Carson City", ["Carson"]),
     ("Boise City city", "Boise City", ["Boise"]),
     ("Town of Pecos city", "Town of Pecos", ["Pecos"]),
@@ -124,32 +126,43 @@ def test_add_coordinates_uses_census_then_fallback():
 
 def test_command_writes_stops_places_and_report(tmp_path):
     prices, census, fallbacks = tmp_path / "prices.csv", tmp_path / "census.txt", tmp_path / "fallbacks.csv"
+    cousubs = tmp_path / "cousubs.txt"
     out, places_out = tmp_path / "stops.csv", tmp_path / "us_places.csv"
     with open(prices, "w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=HEADER)
         writer.writeheader()
         writer.writerows([row("1", price="3.5"), row("1", price="3.4"), row("2", state="QC"), row("3", price="x"),
-                          row("4", address="B", city="Raphine", state="VA"), row("5", address="C", city="Lost")])
+                          row("4", address="B", city="Raphine", state="VA"), row("5", address="C", city="Lost"),
+                          row("6", address="D", city="Edison", state="NJ")])
     write_census(census, [("TX", "Town city", 1, 31.5, -97.1)])
+    write_census(cousubs, [("NJ", "Edison township", 1, 40.5, -74.4), ("TX", "Town CCD", 1, 9.0, 9.0)])
     fallbacks.write_text("city,state,lat,lng\nRaphine,VA,37.93,-79.23\n", encoding="utf-8")
     stdout = StringIO()
-    call_command("prepare_stops", prices=prices, census=census, fallbacks=fallbacks, out=out,
+    call_command("prepare_stops", prices=prices, census=census, cousubs=cousubs, fallbacks=fallbacks, out=out,
                  places_out=places_out, stdout=stdout)
 
     with open(out, newline="", encoding="utf-8") as f:
         written = list(csv.DictReader(f))
+    # Stop 1 gets the Census place, not the same-named county subdivision; stop 6 is found as a township.
     assert [(r["id"], r["price"], r["lat"], r["lng"]) for r in written] == [("1", "3.4", "31.5", "-97.1"),
-                                                                           ("4", "3.0", "37.93", "-79.23")]
+                                                                           ("4", "3.0", "37.93", "-79.23"),
+                                                                           ("6", "3.0", "40.5", "-74.4")]
     with open(places_out, newline="", encoding="utf-8") as f:
-        assert [(r["name"], r["state"]) for r in csv.DictReader(f)] == [("town", "TX"), ("raphine", "VA")]
+        assert [(r["name"], r["state"]) for r in csv.DictReader(f)] == [("edison", "NJ"), ("town", "TX"),
+                                                                       ("raphine", "VA")]
     report = stdout.getvalue()
-    for expected in ["Rows read:           6", "Non-US rows dropped: 1", "Odd prices flagged:  1",
-                     "Duplicates merged:   1", "Census matches:      1", "Fallback matches:    1",
-                     "Unmatched (left out):1", "5 STOP (Lost, TX)", "Located 66.7% of stops"]:
+    for expected in ["Rows read:           7", "Non-US rows dropped: 1", "Odd prices flagged:  1",
+                     "Duplicates merged:   1", "Census matches:      2", "Fallback matches:    1",
+                     "Unmatched (left out):1", "5 STOP (Lost, TX)", "Located 75.0% of stops"]:
         assert expected in report
 
 
 def test_command_explains_a_missing_census_file(tmp_path):
     with pytest.raises(CommandError, match="2026_Gaz_place_national.zip"):
         call_command("prepare_stops", census=tmp_path / "missing.txt", out=tmp_path / "s.csv",
+                     places_out=tmp_path / "p.csv", stdout=StringIO())
+    census = tmp_path / "census.txt"
+    write_census(census, [])
+    with pytest.raises(CommandError, match="2026_Gaz_cousubs_national.zip"):
+        call_command("prepare_stops", census=census, cousubs=tmp_path / "missing.txt", out=tmp_path / "s.csv",
                      places_out=tmp_path / "p.csv", stdout=StringIO())

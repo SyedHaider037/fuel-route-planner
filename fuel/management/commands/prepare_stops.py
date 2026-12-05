@@ -4,6 +4,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
 from fuel.prepare import (
+    CENSUS_COUSUBS_URL,
     CENSUS_PLACES_URL,
     add_coordinates,
     clean_stops,
@@ -24,16 +25,20 @@ class Command(BaseCommand):
         data = Path(settings.BASE_DIR) / "data"
         parser.add_argument("--prices", type=Path, default=data / "fuel_prices.csv")
         parser.add_argument("--census", type=Path, default=data / "raw" / "2026_Gaz_place_national.txt")
+        parser.add_argument("--cousubs", type=Path, default=data / "raw" / "2026_Gaz_cousubs_national.txt")
         parser.add_argument("--fallbacks", type=Path, default=data / "city_fallbacks.csv")
         parser.add_argument("--out", type=Path, default=data / "stops.csv")
         parser.add_argument("--places-out", type=Path, default=data / "us_places.csv")
 
-    def handle(self, *args, prices, census, fallbacks, out, places_out, **options):
-        if not census.exists():
-            raise CommandError(f"Census places file not found at {census}. Download and unzip {CENSUS_PLACES_URL}")
+    def handle(self, *args, prices, census, cousubs, fallbacks, out, places_out, **options):
+        for path, url in ((census, CENSUS_PLACES_URL), (cousubs, CENSUS_COUSUBS_URL)):
+            if not path.exists():
+                raise CommandError(f"Census file not found at {path}. Download and unzip {url}")
 
         stops, report = clean_stops(read_price_rows(prices))
-        places, fallback_points = load_census_places(census), load_fallbacks(fallbacks)
+        # Places (cities, towns, CDPs) win over county subdivisions (townships) of the same name.
+        places = {**load_census_places(cousubs), **load_census_places(census)}
+        fallback_points = load_fallbacks(fallbacks)
         located, coords = add_coordinates(stops, places, fallback_points)
         write_stops(out, located)
         write_places(places_out, places, fallback_points)
