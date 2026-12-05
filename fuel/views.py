@@ -1,12 +1,19 @@
 from __future__ import annotations
 
+import logging
+
 from rest_framework import status
 from rest_framework.decorators import api_view, parser_classes
+from rest_framework.exceptions import APIException
 from rest_framework.parsers import JSONParser
 from rest_framework.request import Request
 from rest_framework.response import Response
 
+from .ors import LocationNotFound, NoRoute, OrsConfigError, OrsError, OrsTimeout
+from .planner import NoFuelInRange
 from .trip import SamePlace, plan_trip
+
+logger = logging.getLogger(__name__)
 
 MAX_LOCATION_LENGTH = 200
 
@@ -43,3 +50,23 @@ def route(request: Request) -> Response:
         return Response(plan_trip(start, finish))
     except (InvalidRequest, SamePlace) as exc:
         return error(status.HTTP_400_BAD_REQUEST, "INVALID_REQUEST", str(exc))
+    except LocationNotFound as exc:
+        return error(status.HTTP_422_UNPROCESSABLE_ENTITY, "LOCATION_NOT_FOUND", str(exc))
+    except NoRoute as exc:
+        return error(status.HTTP_422_UNPROCESSABLE_ENTITY, "NO_ROUTE", str(exc))
+    except NoFuelInRange as exc:
+        return error(status.HTTP_422_UNPROCESSABLE_ENTITY, "NO_FUEL_IN_RANGE", str(exc))
+    except OrsTimeout:
+        return error(status.HTTP_504_GATEWAY_TIMEOUT, "UPSTREAM_TIMEOUT", "The routing service timed out. Try again.")
+    except OrsConfigError:
+        logger.error("ORS_API_KEY is not set; route requests cannot be served.")
+        return error(status.HTTP_500_INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", "Unexpected server error.")
+    except OrsError as exc:
+        logger.warning("Routing service failed: %s", exc)  # never contains the key: it is only sent as a header
+        return error(status.HTTP_502_BAD_GATEWAY, "UPSTREAM_ERROR",
+                     "The routing service failed or is over its quota. Try again later.")
+    except APIException:
+        raise  # bad JSON, wrong media type: shaped by fuel.api_errors
+    except Exception:
+        logger.exception("Unexpected error while planning a route")
+        return error(status.HTTP_500_INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", "Unexpected server error.")

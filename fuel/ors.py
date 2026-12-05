@@ -80,7 +80,7 @@ def _send(method: str, url: str, what: str, **kwargs) -> dict:
         error = body.get("error") if isinstance(body, dict) else None  # a dict with a code, or plain text
         code = error.get("code") if isinstance(error, dict) else None
         if url == DIRECTIONS_URL and (resp.status_code == 404 or code in NO_ROUTE_CODES):
-            raise NoRoute(f"{what}: no truck route between these locations.", status=resp.status_code)
+            raise NoRoute("No truck route between these locations.", status=resp.status_code)
         raise OrsError(f"{what} returned HTTP {resp.status_code}.", status=resp.status_code)
     if not isinstance(body, dict):
         raise OrsError(f"{what} returned invalid JSON.")
