@@ -63,6 +63,19 @@ POST /api/route/ {"start": "New York, NY", "finish": "Los Angeles, CA"}
 
 ---
 
+## Tech stack
+
+| Part | Tool | Version |
+|------|------|---------|
+| Web framework and API | Django and Django REST Framework | 6.1.4 and 3.18.3 |
+| Stop search along the route | numpy | 2.5.5 |
+| Routing and geocoding | OpenRouteService (`driving-hgv` directions, Pelias geocoder), called with requests | API v2, requests 2.34.2 |
+| Routing fallback without a key | OSRM public demo server | route API v1 |
+| Map page | Leaflet, from the unpkg CDN with OpenStreetMap tiles | 1.9.4 |
+| Tests | pytest with pytest-django | 9.2.0 and 4.14.0 |
+| Linting | ruff | 0.17.6 |
+| CI | GitHub Actions (check, lint and tests on every push) | Python 3.14 |
+
 ## Run it step by step (Windows cmd)
 
 Requirements: Python 3.12 or newer (developed on 3.14). An OpenRouteService key is optional (see the quick start).
