@@ -52,30 +52,32 @@ def test_route_coordinates_are_rounded_to_5_decimals():
 
 
 def test_a_route_line_with_bad_points_is_an_upstream_error():
-    with mock.patch.object(ors.requests, "request", return_value=reply(body=route_body(coords=(["x"], [1, 2])))):
-        with pytest.raises(ors.OrsError):
-            ors.directions(CHICAGO, DALLAS)
+    with (
+        mock.patch.object(ors.requests, "request", return_value=reply(body=route_body(coords=(["x"], [1, 2])))),
+        pytest.raises(ors.OrsError),
+    ):
+        ors.directions(CHICAGO, DALLAS)
 
 
 def test_timeout():
-    with mock.patch.object(ors.requests, "request", side_effect=requests.Timeout()):
-        with pytest.raises(OrsTimeout):
-            ors.directions(CHICAGO, DALLAS)
+    with mock.patch.object(ors.requests, "request", side_effect=requests.Timeout()), pytest.raises(OrsTimeout):
+        ors.directions(CHICAGO, DALLAS)
 
 
 def test_connection_error():
-    with mock.patch.object(ors.requests, "request", side_effect=requests.ConnectionError("boom")):
-        with pytest.raises(OrsError) as err:
-            ors.directions(CHICAGO, DALLAS)
+    with (
+        mock.patch.object(ors.requests, "request", side_effect=requests.ConnectionError("boom")),
+        pytest.raises(OrsError) as err,
+    ):
+        ors.directions(CHICAGO, DALLAS)
     assert not isinstance(err.value, (OrsTimeout, NoRoute))
 
 
 @pytest.mark.parametrize("status, body", [(500, {"error": "x"}), (429, {"error": "Rate limit exceeded"}),
                                           (403, {"error": "Access denied"}), (400, {"error": {"code": 2003}})])
 def test_http_errors_are_upstream_errors(status, body):
-    with mock.patch.object(ors.requests, "request", return_value=reply(status, body)):
-        with pytest.raises(OrsError) as err:
-            ors.directions(CHICAGO, DALLAS)
+    with mock.patch.object(ors.requests, "request", return_value=reply(status, body)), pytest.raises(OrsError) as err:
+        ors.directions(CHICAGO, DALLAS)
     assert type(err.value) is OrsError
     assert err.value.status == status
     assert "test-key" not in str(err.value)
@@ -83,23 +85,26 @@ def test_http_errors_are_upstream_errors(status, body):
 
 @pytest.mark.parametrize("status, code", [(404, 2009), (404, 2010), (400, 2004)])
 def test_no_route_answers(status, code):
-    with mock.patch.object(ors.requests, "request", return_value=reply(status, {"error": {"code": code}})):
-        with pytest.raises(NoRoute):
-            ors.directions(CHICAGO, DALLAS)
+    with (
+        mock.patch.object(ors.requests, "request", return_value=reply(status, {"error": {"code": code}})),
+        pytest.raises(NoRoute),
+    ):
+        ors.directions(CHICAGO, DALLAS)
 
 
 @pytest.mark.parametrize("resp", [reply(bad_json=True), reply(body={"features": []}), reply(body=[1, 2]),
                                   reply(body=route_body(coords=([-87.63, 41.88],)))])
 def test_malformed_responses(resp):
-    with mock.patch.object(ors.requests, "request", return_value=resp):
-        with pytest.raises(OrsError):
-            ors.directions(CHICAGO, DALLAS)
+    with mock.patch.object(ors.requests, "request", return_value=resp), pytest.raises(OrsError):
+        ors.directions(CHICAGO, DALLAS)
 
 
 def test_missing_key_is_a_config_error():
-    with override_settings(ORS_API_KEY=""), mock.patch.object(ors.requests, "request") as call:
-        with pytest.raises(OrsConfigError):
-            ors.directions(CHICAGO, DALLAS)
+    with (
+        override_settings(ORS_API_KEY=""), mock.patch.object(ors.requests, "request") as call,
+        pytest.raises(OrsConfigError),
+    ):
+        ors.directions(CHICAGO, DALLAS)
     call.assert_not_called()
 
 
@@ -113,18 +118,19 @@ def test_geocode_restricts_to_the_usa():
 
 
 def test_geocode_not_found():
-    with mock.patch.object(ors.requests, "request", return_value=reply(body={"features": []})):
-        with pytest.raises(LocationNotFound):
-            ors.geocode("Atlantis")
+    with (
+        mock.patch.object(ors.requests, "request", return_value=reply(body={"features": []})),
+        pytest.raises(LocationNotFound),
+    ):
+        ors.geocode("Atlantis")
 
 
 def test_geocode_rejects_a_partial_fallback_match():
     # With the USA filter, "Toronto, Canada" comes back as Toronto, OH, marked "fallback": not what was asked for.
     body = {"features": [{"geometry": {"coordinates": [-80.6, 40.46]},
                           "properties": {"label": "Toronto, OH, USA", "match_type": "fallback", "region_a": "OH"}}]}
-    with mock.patch.object(ors.requests, "request", return_value=reply(body=body)):
-        with pytest.raises(LocationNotFound):
-            ors.geocode("Toronto, Canada")
+    with mock.patch.object(ors.requests, "request", return_value=reply(body=body)), pytest.raises(LocationNotFound):
+        ors.geocode("Toronto, Canada")
 
 
 def test_a_repeated_route_is_served_from_the_cache():
@@ -146,7 +152,7 @@ def test_failures_are_not_cached():
     with mock.patch.object(ors.requests, "request", side_effect=[reply(500, {}), reply(body=route_body())]) as call:
         with pytest.raises(OrsError):
             ors.directions(CHICAGO, DALLAS)
-        ors.directions(CHICAGO, DALLAS)
+        ors.directions(CHICAGO, DALLAS)  # the failure was not cached, so this calls again
     assert call.call_count == 2
 
 

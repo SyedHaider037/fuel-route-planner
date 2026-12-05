@@ -1,6 +1,7 @@
 """Django settings for the fuel route API."""
 
 import os
+import re
 from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
@@ -81,12 +82,22 @@ WSGI_APPLICATION = "config.wsgi.application"
 
 DATABASES: dict = {}
 
+# Requests per client IP, e.g. "30/min" (DRF format: a number, "/", then s, min, hour or day).
+API_THROTTLE_RATE = os.environ.get("API_THROTTLE_RATE", "").strip() or "30/min"
+if not re.fullmatch(r"[1-9]\d*/(s|sec|m|min|h|hour|d|day)", API_THROTTLE_RATE):
+    raise ImproperlyConfigured(f"API_THROTTLE_RATE must look like 30/min, not {API_THROTTLE_RATE!r}.")
+
 REST_FRAMEWORK = {
     # No auth app is installed, so DRF must not try to build a user.
     "DEFAULT_AUTHENTICATION_CLASSES": [],
     "DEFAULT_PERMISSION_CLASSES": [],
     "UNAUTHENTICATED_USER": None,
     "EXCEPTION_HANDLER": "fuel.api_errors.exception_handler",
+    "DEFAULT_THROTTLE_CLASSES": ["rest_framework.throttling.AnonRateThrottle"],
+    "DEFAULT_THROTTLE_RATES": {"anon": API_THROTTLE_RATE},
+    # shortcut: the client IP is REMOTE_ADDR, so X-Forwarded-For cannot be spoofed to dodge the limit; behind a
+    # reverse proxy every client shares the proxy's IP, so set NUM_PROXIES to the number of proxies there.
+    "NUM_PROXIES": 0,
 }
 
 LANGUAGE_CODE = "en-us"

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
+from itertools import pairwise
 
 CENT = Decimal("0.01")
 EPSILON_MILES = 1e-9  # float slack: smaller purchases are noise
@@ -60,7 +61,7 @@ def plan_fuel(stops: list[dict], distance_miles: float, *, range_miles: float, m
     finish = {"id": None, "name": "Finish", "mile": distance_miles, "price": float("-inf")}
     nodes = [start, *on_route, finish]
 
-    for here, there in zip(nodes, nodes[1:]):
+    for here, there in pairwise(nodes):
         gap = there["mile"] - here["mile"]
         if gap > range_miles + EPSILON_MILES:
             raise NoFuelInRange(here["mile"], gap)

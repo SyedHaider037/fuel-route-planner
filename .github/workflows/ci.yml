@@ -24,6 +24,8 @@ jobs:
           cache-dependency-path: requirements-dev.txt
       - name: Install dependencies
         run: pip install -r requirements-dev.txt
+      - name: Lint
+        run: ruff check .
       - name: Django system check
         run: python manage.py check
       - name: Tests

@@ -1,6 +1,17 @@
+# Direct dependencies (latest stable on PyPI when pinned)
 Django==6.1.4
 djangorestframework==3.18.3
 requests==2.34.2
 numpy==2.5.5
 python-dotenv==1.2.4
 gunicorn==27.0.1
+
+# Their dependencies, pinned so every install is the same
+asgiref==3.13.0
+sqlparse==0.6.1
+tzdata==2026.6; sys_platform == "win32"
+certifi==2026.11.20
+charset-normalizer==3.5.3
+idna==3.21
+urllib3==2.8.0
+packaging==26.4

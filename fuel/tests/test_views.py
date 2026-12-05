@@ -169,3 +169,13 @@ def test_responses_are_gzipped_when_the_client_accepts_it(client, ors_call):
                            content_type="application/json", HTTP_ACCEPT_ENCODING="gzip")
     assert response.status_code == 200
     assert response["Content-Encoding"] == "gzip"
+
+
+def test_requests_beyond_the_rate_are_throttled(client):
+    # The rate comes from API_THROTTLE_RATE (pinned to 30/min for tests). The cache is cleared before each test.
+    for _ in range(30):
+        assert post(client, {"start": "Chicago, IL"}).status_code == 400  # counted even when the request is bad
+    response = post(client, {"start": "Chicago, IL"})
+    assert response.status_code == 429
+    assert response.json()["error"]["code"] == "THROTTLED"
+    assert int(response["Retry-After"]) > 0

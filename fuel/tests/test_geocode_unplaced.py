@@ -64,10 +64,9 @@ def test_geocodes_each_unplaced_town_once_and_only_in_its_state(sources):
 
 @override_settings(ORS_API_KEY="test-key")
 def test_stops_on_rate_limit_keeps_results_and_resumes(sources):
-    with mock.patch("fuel.ors.requests.request", side_effect=[response(features=[town("VA", -79.23, 37.93)]),
-                                                          response(status=429)]):
-        with pytest.raises(CommandError, match="HTTP 429"):
-            run(sources)
+    replies = [response(features=[town("VA", -79.23, 37.93)]), response(status=429)]
+    with mock.patch("fuel.ors.requests.request", side_effect=replies), pytest.raises(CommandError, match="HTTP 429"):
+        run(sources)
     assert read(sources["fallbacks"]) == [("Raphine", "VA", "37.93", "-79.23")]
 
     with mock.patch("fuel.ors.requests.request",

@@ -1,0 +1,4 @@
+# Ruff's default rules (pyflakes and the pycodestyle errors), at the line length this codebase uses.
+line-length = 120
+target-version = "py312"
+extend-exclude = ["data"]

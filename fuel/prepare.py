@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 
 US_STATES = frozenset(
-    "AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND "
+    "AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND "  # noqa: SIM905
     "OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY".split()
 )
 MIN_PRICE, MAX_PRICE = 1.0, 10.0  # dollars per gallon; anything outside is flagged as odd

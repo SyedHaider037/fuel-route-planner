@@ -76,6 +76,7 @@ Copy `.env.example` to `.env`. `.env` is ignored by git and never baked into the
 | `DJANGO_ALLOWED_HOSTS` | Comma-separated host names the server answers to. |
 | `ORS_API_KEY` | OpenRouteService API key. Without it, route requests return 500 `INTERNAL_ERROR`. |
 | `ORS_TIMEOUT_SECONDS` | Timeout for each OpenRouteService call. |
+| `API_THROTTLE_RATE` | Requests allowed per client IP, such as `30/min` (the default). |
 | `FUEL_RANGE_MILES` | Miles the truck can drive on a full tank. |
 | `FUEL_MPG` | Miles per gallon. |
 | `STOP_CORRIDOR_MILES` | How far from the route line a stop may be and still count. |
@@ -145,6 +146,7 @@ Every error has the shape `{"error": {"code": "...", "message": "..."}}`.
 | A location is not found in the USA | 422 | `LOCATION_NOT_FOUND` |
 | No truck route between the points (e.g. Honolulu to Dallas) | 422 | `NO_ROUTE` |
 | A stretch with no fuel stop longer than the range | 422 | `NO_FUEL_IN_RANGE` |
+| More requests than `API_THROTTLE_RATE` from one IP (a `Retry-After` header says when to retry) | 429 | `THROTTLED` |
 | OpenRouteService timed out | 504 | `UPSTREAM_TIMEOUT` |
 | OpenRouteService failed, answered badly, or is over its quota | 502 | `UPSTREAM_ERROR` |
 | API key missing, or anything unexpected (logged, no details returned) | 500 | `INTERNAL_ERROR` |
@@ -171,7 +173,7 @@ The map page (Leaflet with OpenStreetMap tiles). It calls the API and draws the 
 - **The cache is in memory per process.** It is lost on restart and not shared between servers.
 - **Large responses:** the full route line is returned, about 19,700 points (roughly 600 KB) for a coast-to-coast trip.
 - **Map tiles** come from OpenStreetMap's volunteer servers. That is fine for a demo, but heavy use needs a tile provider.
-- **No authentication or rate limiting** on the API.
+- **No authentication.** Requests are limited per client IP (`API_THROTTLE_RATE`, 30 a minute by default), counted in the per-process cache. Behind a reverse proxy, set DRF's `NUM_PROXIES` so the real client IP is used.
 
 ## Rebuilding the stop data (optional)
 

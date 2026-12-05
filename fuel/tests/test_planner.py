@@ -2,7 +2,7 @@
 
 import random
 from decimal import Decimal
-from functools import lru_cache
+from functools import cache
 
 import pytest
 
@@ -105,7 +105,7 @@ def brute_force_cost(stops, distance, range_miles, start_fuel, start_price):
     """Exact optimum by trying every whole-mile purchase at every node (mpg 1, integer data)."""
     nodes = [(0, start_price)] + sorted((x["mile"], x["price"]) for x in stops) + [(distance, 0)]
 
-    @lru_cache(maxsize=None)
+    @cache
     def best(i, fuel):
         if i == len(nodes) - 1:
             return 0
