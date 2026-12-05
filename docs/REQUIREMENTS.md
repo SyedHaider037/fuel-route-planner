@@ -1,9 +1,7 @@
 # Requirements
 
-"Must" is required. "Should" is done if it costs little.
-
 ## Assumptions
-- **A1.** The truck starts with a full tank (500 miles of fuel). That fuel is not charged. A setting, `START_TANK_FREE` (default `true`), turns this off: when it is `false`, the fuel in the starting tank is charged at the price of the first stop.
+- **A1.** The truck starts with a full tank (500 miles of fuel). That fuel is not charged. A setting, `START_TANK_FREE` (default `true`), turns this off: when it is `false`, the truck starts empty and buys its first fuel at the start, priced at the first stop on the route.
 - **A2.** The truck arrives at the finish with an empty tank. Fuel is bought only for the miles it has to drive.
 - **A3.** A stop's position is its city's position: the centre point (internal point) of its city in the US Census Gazetteer places file. The street address and exit are not used.
 - **A4.** The route is fixed: it is the one route OpenRouteService returns for a truck (`driving-hgv`). The detour from the route to a stop is ignored.
