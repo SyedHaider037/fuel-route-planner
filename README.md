@@ -235,7 +235,7 @@ The prepared files are committed, so this is only needed if the price list chang
 - **Exact stop coordinates** instead of town centres, so the 10-mile corridor and the distances to each stop are precise.
 - **The detour inside the plan:** count the trip off the route and back as part of a stop's cost, using a planner that stays optimal with a fixed cost per stop (for example dynamic programming over the stops).
 - **Live fuel prices** from a price feed instead of the fixed `data/fuel_prices.csv`.
-- **A cache shared across servers** (for example Redis), so routes and request limits survive restarts and work with more than one process.
+- **A cache shared across servers**, so routes and request limits survive restarts and work with more than one process.
 - **API keys or login** for real use, with limits per user instead of per IP address.
 
 ## Project layout
