@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.conf import settings
@@ -22,6 +23,14 @@ def _point(place: ors.Location) -> dict:
 
 def plan_trip(start_text: str, finish_text: str) -> dict:
     """The response body for POST /api/route/ (docs/REQUIREMENTS.md F4). Errors propagate as typed exceptions."""
+    began, token = time.perf_counter(), ors.CALLS.set([])
+    try:
+        return _plan(start_text, finish_text, began)
+    finally:
+        ors.CALLS.reset(token)
+
+
+def _plan(start_text: str, finish_text: str, began: float) -> dict:
     start, finish = resolve(start_text), resolve(finish_text)
     if (round(start.lat, 4), round(start.lng, 4)) == (round(finish.lat, 4), round(finish.lng, 4)):
         raise SamePlace("Start and finish are the same place.")
@@ -37,13 +46,17 @@ def plan_trip(start_text: str, finish_text: str) -> dict:
     start_price, priced_at = index.start_price(start.lat, start.lng, start.state)
     start_cost = (Decimal(str(start_gallons)) * Decimal(str(start_price))).quantize(CENT, rounding=ROUND_HALF_UP)
 
+    total_gallons = round(start_gallons + plan.total_gallons, 2)  # always distance / mpg
+    calls = len(ors.CALLS.get())
     return {
+        "summary": {
+            "distance_miles": round(route.distance_miles, 1),
+            "total_gallons": total_gallons,
+            "total_fuel_cost": float(start_cost + plan.total_cost),
+            "fuel_stop_count": len(plan.purchases),
+        },
         "start": _point(start),
         "finish": _point(finish),
-        "route": {
-            "distance_miles": round(route.distance_miles, 1),
-            "geometry": {"type": "LineString", "coordinates": route.coordinates},
-        },
         "start_tank": {
             "gallons": round(start_gallons, 2),
             "price_per_gallon": round(start_price, 3),
@@ -60,17 +73,25 @@ def plan_trip(start_text: str, finish_text: str) -> dict:
                 "lat": p.stop["lat"],
                 "lng": p.stop["lng"],
                 "mile": round(p.stop["mile"], 1),
+                "distance_from_route_miles": round(p.stop["offset_miles"], 1),
                 "price_per_gallon": round(p.stop["price"], 3),
                 "gallons": round(p.gallons, 2),
                 "cost": float(p.cost),
             }
             for p in plan.purchases
         ],
-        "total_gallons": round(start_gallons + plan.total_gallons, 2),  # always distance / mpg
-        "total_fuel_cost": float(start_cost + plan.total_cost),
         "assumptions": {
             "range_miles": settings.FUEL_RANGE_MILES,
             "mpg": settings.FUEL_MPG,
             "start_price_radius_miles": START_PRICE_RADIUS_MILES,
+        },
+        "meta": {
+            "ors_calls": calls,
+            "cached": calls == 0,  # everything came from the cache: no map-API call for this request
+            "server_ms": round((time.perf_counter() - began) * 1000),
+        },
+        "route": {  # last: by far the largest part
+            "distance_miles": round(route.distance_miles, 1),
+            "geometry": {"type": "LineString", "coordinates": route.coordinates},
         },
     }

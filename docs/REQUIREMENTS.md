@@ -19,24 +19,26 @@
 - **F4.** A successful response is `200` with (the values are illustrative):
   ```json
   {
+    "summary": {"distance_miles": 967.4, "total_gallons": 96.74, "total_fuel_cost": 290.91, "fuel_stop_count": 1},
     "start":  {"query": "Chicago, IL", "lat": 41.88, "lng": -87.63},
     "finish": {"query": "Dallas, TX",  "lat": 32.78, "lng": -96.80},
-    "route":  {"distance_miles": 967.4, "geometry": {"type": "LineString", "coordinates": [[-87.63, 41.88], "..."]}},
+    "start_tank": {"gallons": 50.0, "price_per_gallon": 3.007, "cost": 150.35,
+                   "priced_at": {"basis": "cheapest stop within 25 miles of the start", "stop": {"id": 9, "...": "..."}}},
     "fuel_stops": [
       {"id": 7, "name": "WOODSHED OF BIG CABIN", "address": "I-44, EXIT 283 & US-69",
-       "city": "Big Cabin", "state": "OK", "lat": 36.54, "lng": -95.22,
-       "mile": 487.3, "price_per_gallon": 3.007, "gallons": 46.74, "cost": 140.56}
+       "city": "Big Cabin", "state": "OK", "lat": 36.54, "lng": -95.22, "mile": 487.3,
+       "distance_from_route_miles": 1.2, "price_per_gallon": 3.007, "gallons": 46.74, "cost": 140.56}
     ],
-    "total_gallons": 46.74,
-    "total_fuel_cost": 140.56,
-    "start_tank": {"gallons": 50.0, "price_per_gallon": 3.099, "cost": 154.95, "priced_at": {"basis": "...", "stop": {...}}},
     "assumptions": {"range_miles": 500, "mpg": 10, "start_price_radius_miles": 25},
-    "map_url": "/?start=Chicago%2C+IL&finish=Dallas%2C+TX"
+    "meta": {"ors_calls": 1, "cached": false, "server_ms": 1650},
+    "map_url": "/?start=Chicago%2C+IL&finish=Dallas%2C+TX",
+    "route":  {"distance_miles": 967.4, "geometry": {"type": "LineString", "coordinates": [[-87.63, 41.88], "..."]}}
   }
   ```
+  `summary` comes first and the large `route` last. `meta.ors_calls` is the number of map-API calls this request made (0 when everything came from the cache, and then `cached` is true); `server_ms` is the server's time for the trip.
   The `geometry` is GeoJSON, with coordinates as `[lng, lat]`.
 - **F5.** `fuel_stops` are ordered by `mile`, which is the distance along the route. Only stops where fuel is bought are listed.
-- **F6.** Money is in US dollars. Each stop's `cost` is rounded to cents, and `total_fuel_cost` is the sum of the rounded stop costs. Gallons and miles are rounded to 2 and 1 decimal places.
+- **F6.** Money is in US dollars. Each stop's `cost` is rounded to cents, and `total_fuel_cost` is the `start_tank` cost plus the sum of the rounded stop costs. Gallons and miles are rounded to 2 and 1 decimal places.
 - **F7.** A trip shorter than the range returns an empty `fuel_stops` list, and its whole cost is the `start_tank` line (never 0.00).
 - **F8.** `GET /` serves a map page. It takes `start` and `finish` from the form or the query string, calls the API, and draws the route, the fuel stops (with price and gallons in popups) and the total.
 

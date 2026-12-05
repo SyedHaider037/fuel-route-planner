@@ -30,17 +30,20 @@ def test_happy_path_returns_the_full_response(client, ors_call):
     response = post(client, {"start": "Amarillo, TX", "finish": "Memphis, TN"})
     assert response.status_code == 200
     body = response.json()
-    assert set(body) == {"start", "finish", "route", "fuel_stops", "total_gallons", "total_fuel_cost", "assumptions",
-                         "start_tank", "map_url"}
+    assert list(body) == ["summary", "start", "finish", "start_tank", "fuel_stops", "assumptions", "meta", "map_url",
+                          "route"]  # summary first, the large route line last
+    assert body["summary"] == {"distance_miles": 600.0, "total_gallons": 60.0, "total_fuel_cost": 171.67,
+                               "fuel_stop_count": 1}
+    assert body["meta"]["ors_calls"] == 1 and body["meta"]["cached"] is False
     assert body["map_url"] == "http://testserver/?start=Amarillo%2C+TX&finish=Memphis%2C+TN"
     assert set(body["start"]) == {"query", "lat", "lng"}
     assert set(body["route"]) == {"distance_miles", "geometry"}
     assert body["route"]["geometry"]["coordinates"] == [[-100.0, 35.0], [-90.0, 35.0]]
     [stop] = body["fuel_stops"]
-    assert set(stop) == {"id", "name", "address", "city", "state", "lat", "lng", "mile", "price_per_gallon",
-                         "gallons", "cost"}
+    assert set(stop) == {"id", "name", "address", "city", "state", "lat", "lng", "mile", "distance_from_route_miles",
+                         "price_per_gallon", "gallons", "cost"}
     assert (stop["name"], stop["gallons"], stop["cost"]) == ("CHEAP", 10.0, 30.0)
-    assert (body["total_gallons"], body["total_fuel_cost"]) == (60.0, 171.67)  # 10 gal bought + the 50-gal starting tank
+    assert (body["summary"]["total_gallons"], body["summary"]["total_fuel_cost"]) == (60.0, 171.67)  # 10 gal bought + the 50-gal starting tank
     assert ors_call.call_count == 1  # N1: "City, ST" input costs one ORS call
 
 

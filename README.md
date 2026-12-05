@@ -102,30 +102,33 @@ Response `200`, shortened from a real run:
 
 ```json
 {
+  "summary": {"distance_miles": 2793.0, "total_gallons": 279.3, "total_fuel_cost": 831.12, "fuel_stop_count": 10},
   "start":  {"query": "New York, NY",    "lat": 40.662712, "lng": -73.938677},
   "finish": {"query": "Los Angeles, CA", "lat": 34.019394, "lng": -118.410825},
-  "route": {
-    "distance_miles": 2793.0,
-    "geometry": {"type": "LineString", "coordinates": [[-73.938677, 40.662712], "... about 19,700 points ..."]}
-  },
+  "start_tank": {"gallons": 50.0, "price_per_gallon": 3.099, "cost": 154.95,
+                 "priced_at": {"basis": "cheapest stop within 25 miles of the start",
+                               "stop": {"id": 62790, "name": "7-ELEVEN #40084", "city": "Palisades Park", "state": "NJ", "miles_from_start": 13.1}}},
   "fuel_stops": [
     {"id": 72781, "name": "SHEETZ #774", "address": "I-70 & SR-83", "city": "New Concord", "state": "OH",
-     "lat": 39.993658, "lng": -81.738064, "mile": 471.2,
+     "lat": 39.993658, "lng": -81.738064, "mile": 471.2, "distance_from_route_miles": 0.9,
      "price_per_gallon": 3.059, "gallons": 6.5, "cost": 19.88},
     "... 10 stops in all, ordered by mile ..."
   ],
-  "start_tank": {"gallons": 50.0, "price_per_gallon": 3.099, "cost": 154.95,
-                 "priced_at": {"basis": "cheapest stop within 25 miles of the start", "stop": {"id": 62790, "name": "7-ELEVEN #40084", "city": "Palisades Park", "state": "NJ", "miles_from_start": 13.1}}},
-  "total_gallons": 279.3,
-  "total_fuel_cost": 831.12,
   "assumptions": {"range_miles": 500.0, "mpg": 10.0, "start_price_radius_miles": 25},
-  "map_url": "http://127.0.0.1:8000/?start=New+York%2C+NY&finish=Los+Angeles%2C+CA"
+  "meta": {"ors_calls": 1, "cached": false, "server_ms": 1811},
+  "map_url": "http://127.0.0.1:8000/?start=New+York%2C+NY&finish=Los+Angeles%2C+CA",
+  "route": {
+    "distance_miles": 2793.0,
+    "geometry": {"type": "LineString", "coordinates": [[-73.93872, 40.6631], "... about 19,700 points ..."]}
+  }
 }
 ```
 
 - `fuel_stops` lists only the stops where fuel is bought, in route order. `mile` is the distance along the route.
-- `cost` is gallons × price, rounded half-up to cents. `start_tank` prices the fuel the truck starts with (see Assumptions). `total_fuel_cost` is the start tank plus the stop costs.
-- `total_gallons` = distance ÷ 10 mpg, always: here 2,793 ÷ 10 = 279.3.
+- `cost` is gallons × price, rounded half-up to cents. `start_tank` prices the fuel the truck starts with (see Assumptions). `summary.total_fuel_cost` is the start tank plus the stop costs.
+- `summary` comes first and the large `route` line last. `summary.total_gallons` = distance ÷ 10 mpg, always: here 2,793 ÷ 10 = 279.3.
+- `meta.ors_calls` is the number of map-API calls this request made; on a repeat it is 0 and `cached` is true. `server_ms` is the server's time for the trip.
+- `distance_from_route_miles` is how far the stop's town centre is from the route line.
 - `map_url` opens the map page for the same trip.
 
 ### Errors

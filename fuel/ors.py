@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from contextvars import ContextVar
 from dataclasses import dataclass
 
 import requests
@@ -64,8 +65,14 @@ def _api_key() -> str:
     return settings.ORS_API_KEY
 
 
+# Map-API calls made in the current request, when a caller is counting (fuel/trip.py sets a fresh list).
+CALLS: ContextVar[list | None] = ContextVar("ors_calls", default=None)
+
+
 def _send(method: str, url: str, what: str, **kwargs) -> dict:
     """One HTTP call; returns the JSON body. The key is only ever in the Authorization header."""
+    if (calls := CALLS.get()) is not None:
+        calls.append(what)
     headers = {"Authorization": _api_key(), **kwargs.pop("headers", {})}
     try:
         resp = requests.request(method, url, headers=headers, timeout=settings.ORS_TIMEOUT_SECONDS, **kwargs)

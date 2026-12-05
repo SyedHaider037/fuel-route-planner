@@ -107,8 +107,8 @@
                    el("td", s.gallons, "num"), el("td", money.format(s.cost), "num"));
         rows.append(row);
       });
-      $("cost").textContent = money.format(data.total_fuel_cost);
-      $("gallons").textContent = `${data.total_gallons} gal`;
+      $("cost").textContent = money.format(data.summary.total_fuel_cost);
+      $("gallons").textContent = `${data.summary.total_gallons} gal`;
       $("miles").textContent = `${data.route.distance_miles} mi`;
       $("count").textContent = data.fuel_stops.length;
       const a = data.assumptions;

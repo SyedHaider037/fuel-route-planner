@@ -51,13 +51,13 @@ def test_plans_a_trip_with_one_ors_call(mocked):
     tank = body["start_tank"]
     assert (tank["gallons"], tank["price_per_gallon"], tank["cost"]) == (50.0, 2.833, 141.67)
     assert tank["priced_at"] == {"basis": "average price of all stops", "stop": None}
-    assert body["total_fuel_cost"] == 171.67
+    assert body["summary"]["total_fuel_cost"] == 171.67
     assert body["assumptions"] == {"range_miles": 500, "mpg": 10, "start_price_radius_miles": 25}
 
 
 def test_total_gallons_always_equal_distance_over_mpg(mocked):
     body = trip.plan_trip("Amarillo, TX", "Memphis, TN")
-    assert body["total_gallons"] == pytest.approx(600 / 10, abs=0.01)
+    assert body["summary"]["total_gallons"] == pytest.approx(600 / 10, abs=0.01)
 
 
 def test_a_trip_within_range_still_pays_for_its_fuel(mocked):
@@ -66,8 +66,8 @@ def test_a_trip_within_range_still_pays_for_its_fuel(mocked):
     mocked.return_value = ok(short)
     body = trip.plan_trip("Amarillo, TX", "Memphis, TN")
     assert body["fuel_stops"] == []
-    assert body["start_tank"]["gallons"] == body["total_gallons"] == 12.0
-    assert body["total_fuel_cost"] == body["start_tank"]["cost"] > 0
+    assert body["start_tank"]["gallons"] == body["summary"]["total_gallons"] == 12.0
+    assert body["summary"]["total_fuel_cost"] == body["start_tank"]["cost"] > 0
 
 
 def test_same_place_is_refused_before_any_call(mocked):
@@ -101,3 +101,17 @@ def test_start_price_falls_back_to_the_state_then_the_overall_average():
     assert price == 3.5 and how["basis"].startswith("average price in OK")
     price, how = index.start_price(34.0, -100.0, None)
     assert price == pytest.approx(4.0) and how["basis"] == "average price of all stops"
+
+
+def test_meta_counts_the_real_map_api_calls(mocked):
+    first = trip.plan_trip("Amarillo, TX", "Memphis, TN")
+    again = trip.plan_trip("Amarillo, TX", "Memphis, TN")
+    assert (first["meta"]["ors_calls"], first["meta"]["cached"]) == (1, False)
+    assert (again["meta"]["ors_calls"], again["meta"]["cached"]) == (0, True)
+    assert mocked.call_count == 1
+    assert first["meta"]["server_ms"] >= 0
+
+
+def test_stops_show_their_distance_from_the_route(mocked):
+    [stop] = trip.plan_trip("Amarillo, TX", "Memphis, TN")["fuel_stops"]
+    assert stop["distance_from_route_miles"] == pytest.approx(0, abs=0.1)  # CHEAP sits on the line

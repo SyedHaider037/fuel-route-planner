@@ -52,7 +52,9 @@ def route(request: Request) -> Response:
             raise InvalidRequest("Request body must be a JSON object.")
         start, finish = _location(request.data, "start"), _location(request.data, "finish")
         body = plan_trip(start, finish)
+        route = body.pop("route")  # keep the large route line last
         body["map_url"] = request.build_absolute_uri(reverse("map") + "?" + urlencode({"start": start, "finish": finish}))
+        body["route"] = route
         return Response(body)
     except (InvalidRequest, SamePlace) as exc:
         return error(status.HTTP_400_BAD_REQUEST, "INVALID_REQUEST", str(exc))
