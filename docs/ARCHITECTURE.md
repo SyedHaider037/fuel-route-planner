@@ -1,0 +1,110 @@
+# Architecture
+
+## Data flow
+
+```
+                         offline, once
+  fuel_prices.csv ─┐
+  Census places ───┼─► prepare_stops ─► data/stops.csv     (clean stops + lat/lng)
+  city_fallbacks ──┘                 └► data/us_places.csv (city, state, lat, lng)
+
+                         per request
+  POST /api/route/ {start, finish}
+     │
+     ├─1─► resolve each location: "City, ST" → us_places (no call)
+     │                            other text → ORS geocode (cached)
+     ├─2─► ORS directions, driving-hgv, GeoJSON (1 call, cached)
+     ├─3─► stop index: stops within the corridor → mile marker along the route
+     ├─4─► fuel planner: greedy cheapest-ahead → purchases, total cost
+     └─5─► JSON: route geometry, fuel stops, totals, assumptions, map_url
+
+  GET / ─► map page (Leaflet) ─► calls POST /api/route/ ─► draws route + stops
+```
+
+A request makes 1 OpenRouteService call with "City, ST" input and at most 3 with other text. A repeated request makes none.
+
+## Components
+
+Django project `config`, one app `fuel`.
+
+| Component | Where | What it does |
+|-----------|-------|--------------|
+| Data preparation command | `fuel/management/commands/prepare_stops.py` | Cleans the price list, adds coordinates, and writes `data/stops.csv` and `data/us_places.csv`. Prints a report. Runs offline. |
+| Stop index | `fuel/stops.py` | Loads `stops.csv` once per process into numpy arrays. Given the route line, it returns the stops within the corridor, each with its mile marker. |
+| Route client | `fuel/ors.py` | Resolves locations (local places table first, then ORS geocoding) and makes the directions call. Has timeouts and caching, and turns every failure into a typed error. |
+| Fuel planner | `fuel/planner.py` | A pure function: (stops with miles, route distance, settings) → purchases and total. It imports nothing from Django. |
+| API view | `fuel/views.py` | Validates the input, calls the parts in order, and maps errors to the error table in REQUIREMENTS F12. |
+| Map page | `fuel/templates/fuel/map.html` | A static Leaflet page (loaded from a CDN, with no build step) that calls the API and draws the result. |
+
+## Data cleaning (in `prepare_stops`)
+
+1. **Trim:** strip names, addresses and cities, collapse repeated spaces, and upper-case state codes.
+2. **Dedupe:** rows with the same OPIS ID, or the same normalised address + city + state, are one stop. Keep the row with the lowest price. For example, ID 20 appears as both "PILOT TRAVEL CENTER #1243" and "PILOT #1243".
+3. **Flag odd prices:** a price that is not a number, or is outside $1.00–$10.00, is flagged in the report and left out.
+4. **US only:** keep the 50 states and DC.
+5. **Coordinates:** see the next section. Stops with no match are reported and left out.
+
+## Coordinates: once, offline, from the Census places file
+
+- **Source:** the US Census Gazetteer places file (national, tab-separated, public domain). The columns used are `USPS` (state), `NAME`, `ALAND`, `INTPTLAT` and `INTPTLONG`. The raw file goes in `data/raw/`, which git ignores, and the README gives the download link.
+- **Matching:** on normalised (city, state). Lowercase, remove punctuation, expand `st`, `ft` and `mt` to `saint`, `fort` and `mount`, and drop Census type words (city, town, village, borough, CDP). If two places in one state normalise to the same name, keep the one with the larger land area.
+- **Fallback:** `data/city_fallbacks.csv` is a short, hand-made list (`city,state,lat,lng`) for the truck-stop towns the Census file does not name, such as unincorporated places. It is checked after the Census match.
+- **Why offline:** geocoding 8,000 addresses through a free API would take thousands of calls and break free-tier limits, and the results would change from run to run. The Census file is free and has no rate limits, and the output is the same every time. The output is committed, so the API never needs the raw file.
+- **Cost:** a position is the town's centre point, not the exit. That can be a few miles from the interstate, so the corridor (10 miles, a setting) is set wide enough to catch these stops.
+
+## Finding stops near the route (stop index)
+
+1. Make a bounding box around the route, widened by the corridor, to cut the 8k stops down to the few hundred near it.
+2. Project the route and those stops to flat miles, scaling longitude by `cos(lat)` at each segment.
+3. With numpy, find the distance from each stop to every route segment, and use the nearest segment, not the nearest point: ORS points can be miles apart on straight interstates. Each stop's mile marker = the miles up to that segment + its position along it.
+4. Keep stops within the corridor. Where several stops share one town position, keep only the cheapest, since it is the only one the planner would pick.
+5. Scale the mile markers so they match the distance ORS reports.
+
+Rough cost: a few hundred stops × about 10k segments, run in chunks. This takes tens of milliseconds.
+
+## Fuel planner: cheapest fuel ahead (greedy)
+
+The nodes are the start (mile 0), the stops sorted by mile, and the finish (mile D, treated as cheaper than any stop). R is the range (500 miles). Fuel is counted in miles, and gallons = miles / mpg.
+
+1. **Check first:** if any gap between consecutive nodes is larger than R, fail with `NO_FUEL_IN_RANGE`.
+2. **At node i, with fuel f:**
+   - **(a)** If a node cheaper than i lies within R miles, take the nearest such node j. Buy `max(0, (mile_j − mile_i) − f)`, just enough to reach it, then drive to j.
+   - **(b)** Otherwise, fill the tank (buy `R − f`) and drive to the cheapest node within R miles.
+3. **Start:** with `START_TANK_FREE` on, the tank is full and costs nothing. When the setting is off, the tank starts empty and the start node is priced at the first stop's price, so the same rules decide how much to buy there.
+4. **Finish:** because it counts as cheapest, rule (a) always buys only what is needed to arrive with an empty tank.
+
+There are at most a few hundred nodes, so a simple scan is fast enough. A monotonic stack would make it O(n) if ever needed.
+
+### Why greedy is optimal here
+The route is fixed, so the stops come in a fixed order at fixed distances. The only decision is how many gallons to buy at each stop. Cost is linear, and every mile must be covered by fuel bought at most R miles before it. An exchange argument shows greedy cannot be beaten:
+- **In case (a):** any fuel bought at i beyond what reaches j could be bought at j instead, for less. There is room for it, because the truck arrives at j with that much less fuel.
+- **In case (b):** i is the cheapest place to buy fuel for every mile in (i, i+R], so filling up there costs no more than any other choice. The next stop is then the cheapest one in reach.
+
+This is the known result for the fixed-path gas station problem (Khuller, Malekian and Mestre, "To fill or not to fill", 2007).
+
+### Why not Dijkstra
+Dijkstra chooses a path through a graph. Here there is no path to choose: OpenRouteService has already fixed the route, so the problem is one-dimensional. A graph search over (stop, fuel level) states would give the same answer with more code and more time.
+
+**Caveat:** the plan ignores the detour from the route to a stop (up to twice the corridor) and the error from using town centre points. Cost and range are therefore slightly optimistic. This is stated in the README.
+
+## Key decisions
+
+| Decision | Reason |
+|----------|--------|
+| OpenRouteService `driving-hgv` on `api.heigit.org` | It is free and gives truck routes. The old `api.openrouteservice.org` host is shut down. |
+| Ask ORS for GeoJSON geometry | Leaflet can draw it directly, and no polyline decoding is needed. |
+| "City, ST" resolved from local Census data | Saves two geocoding calls, so most requests make 1 ORS call. |
+| Stop coordinates added offline, and the output committed | No per-request geocoding, the same result every run, and reviewers do not need the raw file. |
+| No database model for stops | 8k read-only rows fit in memory and load in milliseconds, with no migrations. |
+| numpy for the projection | Fast vectorised distances with one small dependency, and no GIS stack. |
+| Greedy planner as a pure function | It is optimal for a fixed route (see above), easy to test by hand, and has no Django imports. |
+| Django cache for geocodes and routes (24 h) | Repeated demo requests are instant and do not use up the free quota. |
+| DRF function view with one error shape `{"error": {code, message}}` | The same pattern as the earlier Spotter project. Clients handle every error the same way. |
+| Leaflet from a CDN, served by Django | The route appears on a map with no frontend build. |
+| Settings from environment variables (`.env` locally) | Keeps secrets out of git. The range, mpg, corridor and free starting tank can be changed without code edits. |
+
+## Risks
+
+- **Coarse positions:** town centre points can put a stop just inside or just outside the corridor.
+- **ORS free tier:** the daily quota and the maximum route length for trucks have not been checked. Caching and the 1-call design lower the risk.
+- **Response size:** a coast-to-coast geometry can be more than 10k points. If the response is slow, simplify the geometry before returning it.
