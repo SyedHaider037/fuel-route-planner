@@ -115,3 +115,14 @@ def test_meta_counts_the_real_map_api_calls(mocked):
 def test_stops_show_their_distance_from_the_route(mocked):
     [stop] = trip.plan_trip("Amarillo, TX", "Memphis, TN")["fuel_stops"]
     assert stop["distance_from_route_miles"] == pytest.approx(0, abs=0.1)  # CHEAP sits on the line
+
+
+def test_detour_is_shown_but_not_added_to_the_totals(mocked):
+    off_route = StopIndex([{**STOPS.stops[1], "lat": 35.1}])  # CHEAP moved about 6.9 miles north of the line
+    with mock.patch.object(trip, "get_stop_index", return_value=off_route):
+        body = trip.plan_trip("Amarillo, TX", "Memphis, TN")
+    [stop] = body["fuel_stops"]
+    assert stop["distance_from_route_miles"] == pytest.approx(6.9, abs=0.1)
+    assert stop["detour_miles"] == pytest.approx(2 * stop["distance_from_route_miles"], abs=0.1)
+    assert stop["detour_cost"] == pytest.approx(stop["detour_miles"] / 10 * 3.0, abs=0.02)
+    assert body["summary"]["total_fuel_cost"] == round(body["start_tank"]["cost"] + stop["cost"], 2)

@@ -4,9 +4,10 @@
 - **A1.** The truck starts with a full tank (500 miles of fuel) and arrives empty, so every mile driven is paid for: `total_gallons` always equals distance ÷ mpg, and no trip costs $0. The fuel in the starting tank (the whole tank, or the whole trip if it is shorter than the range) is priced at the cheapest stop within 25 miles of the start; if there is none, at the average price of the stops in the start's state; failing that, at the average of all stops. It is shown as its own `start_tank` line. Because that fuel is a fixed cost, its price does not change which purchases along the route are cheapest, so the planner still treats it as already in the tank.
 - **A2.** The truck arrives at the finish with an empty tank. Fuel is bought only for the miles it has to drive.
 - **A3.** **Every stop position is the centre of its town, not the stop's exact address or highway exit.** The centre comes from the internal point of the town in the 2026 US Census Gazetteer places file. If that file has no match, it comes from the county-subdivisions file (townships), and after that from a one-time OpenRouteService geocoding result for the town (F15). The street address and exit are not used.
-- **A4.** The route is fixed: it is the one route OpenRouteService returns for a truck (`driving-hgv`). The detour from the route to a stop is ignored.
+- **A4.** The route is fixed: it is the one route OpenRouteService returns for a truck (`driving-hgv`). The detour from the route to a stop is shown but not planned on (A7).
 - **A5.** Prices are the ones in `data/fuel_prices.csv` and do not change during a trip.
 - **A6.** Range and fuel economy are settings: `FUEL_RANGE_MILES = 500` and `FUEL_MPG = 10`.
+- **A7.** **Detours are shown, not planned on.** Each fuel stop reports `distance_from_route_miles` (town centre to the route line), `detour_miles` (twice that, off the route and back) and `detour_cost` (`detour_miles` ÷ mpg × the stop's price). These are not added to the totals and do not change which stops are chosen: a fixed cost per visit breaks the cheapest-fuel-ahead planner's proof of optimality (a brute-force check found the greedy plan more expensive than the true optimum in 49 of 300 random cases once visit costs were added), and the distance is only to a town centre anyway.
 
 ## Functional requirements
 
@@ -27,7 +28,7 @@
     "fuel_stops": [
       {"id": 7, "name": "WOODSHED OF BIG CABIN", "address": "I-44, EXIT 283 & US-69",
        "city": "Big Cabin", "state": "OK", "lat": 36.54, "lng": -95.22, "mile": 487.3,
-       "distance_from_route_miles": 1.2, "price_per_gallon": 3.007, "gallons": 46.74, "cost": 140.56}
+       "distance_from_route_miles": 1.2, "detour_miles": 2.4, "detour_cost": 0.72, "price_per_gallon": 3.007, "gallons": 46.74, "cost": 140.56}
     ],
     "assumptions": {"range_miles": 500, "mpg": 10, "start_price_radius_miles": 25},
     "meta": {"ors_calls": 1, "cached": false, "server_ms": 1650},

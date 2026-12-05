@@ -110,7 +110,7 @@ Response `200`, shortened from a real run:
                                "stop": {"id": 62790, "name": "7-ELEVEN #40084", "city": "Palisades Park", "state": "NJ", "miles_from_start": 13.1}}},
   "fuel_stops": [
     {"id": 72781, "name": "SHEETZ #774", "address": "I-70 & SR-83", "city": "New Concord", "state": "OH",
-     "lat": 39.993658, "lng": -81.738064, "mile": 471.2, "distance_from_route_miles": 0.9,
+     "lat": 39.993658, "lng": -81.738064, "mile": 471.2, "distance_from_route_miles": 0.9, "detour_miles": 1.8, "detour_cost": 0.55,
      "price_per_gallon": 3.059, "gallons": 6.5, "cost": 19.88},
     "... 10 stops in all, ordered by mile ..."
   ],
@@ -128,7 +128,7 @@ Response `200`, shortened from a real run:
 - `cost` is gallons × price, rounded half-up to cents. `start_tank` prices the fuel the truck starts with (see Assumptions). `summary.total_fuel_cost` is the start tank plus the stop costs.
 - `summary` comes first and the large `route` line last. `summary.total_gallons` = distance ÷ 10 mpg, always: here 2,793 ÷ 10 = 279.3.
 - `meta.ors_calls` is the number of map-API calls this request made; on a repeat it is 0 and `cached` is true. `server_ms` is the server's time for the trip.
-- `distance_from_route_miles` is how far the stop's town centre is from the route line.
+- `distance_from_route_miles` is how far the stop's town centre is from the route line; `detour_miles` and `detour_cost` show the trip off the route and back. They are information only (see Limits).
 - `map_url` opens the map page for the same trip.
 
 ### Errors
@@ -165,7 +165,7 @@ The map page (Leaflet with OpenStreetMap tiles). It calls the API and draws the 
 
 ## Limits
 
-- **Positions are approximate**, so the detour from the route to a stop (up to about twice the corridor) is not counted. Costs and ranges are therefore slightly optimistic.
+- **Detours are shown, not counted.** Each stop has `detour_miles` (off the route and back) and `detour_cost`, but these are not in the totals and do not change which stops are chosen: a fixed cost per stop visit would break the planner's proof of optimality (a brute-force check showed the greedy plan losing in 49 of 300 cases). Positions are town centres, so the detour itself is approximate. Totals are therefore slightly optimistic.
 - **10 stops are left out** (0.2%) because no source could place their town. They are listed in `data/unplaced_stops.csv`.
 - **OpenRouteService free plan:** it has a daily quota (directions requests are limited per day and per minute) and a 6,000 km maximum route length. The one-call design and the 24-hour cache keep usage low.
 - **The cache is in memory per process.** It is lost on restart and not shared between servers.

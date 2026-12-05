@@ -74,6 +74,11 @@ def _plan(start_text: str, finish_text: str, began: float) -> dict:
                 "lng": p.stop["lng"],
                 "mile": round(p.stop["mile"], 1),
                 "distance_from_route_miles": round(p.stop["offset_miles"], 1),
+                # Shown only, not planned on or added to the totals: a fixed cost per visit breaks the planner's
+                # optimality (docs/REQUIREMENTS.md A7).
+                "detour_miles": round(2 * p.stop["offset_miles"], 1),
+                "detour_cost": float((Decimal(str(2 * p.stop["offset_miles"] / settings.FUEL_MPG))
+                                      * Decimal(str(p.stop["price"]))).quantize(CENT, rounding=ROUND_HALF_UP)),
                 "price_per_gallon": round(p.stop["price"], 3),
                 "gallons": round(p.gallons, 2),
                 "cost": float(p.cost),

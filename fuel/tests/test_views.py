@@ -41,7 +41,7 @@ def test_happy_path_returns_the_full_response(client, ors_call):
     assert body["route"]["geometry"]["coordinates"] == [[-100.0, 35.0], [-90.0, 35.0]]
     [stop] = body["fuel_stops"]
     assert set(stop) == {"id", "name", "address", "city", "state", "lat", "lng", "mile", "distance_from_route_miles",
-                         "price_per_gallon", "gallons", "cost"}
+                         "detour_miles", "detour_cost", "price_per_gallon", "gallons", "cost"}
     assert (stop["name"], stop["gallons"], stop["cost"]) == ("CHEAP", 10.0, 30.0)
     assert (body["summary"]["total_gallons"], body["summary"]["total_fuel_cost"]) == (60.0, 171.67)  # 10 gal bought + the 50-gal starting tank
     assert ors_call.call_count == 1  # N1: "City, ST" input costs one ORS call
