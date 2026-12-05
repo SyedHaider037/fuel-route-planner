@@ -159,3 +159,10 @@ def test_map_page(client):
 
 def test_map_page_is_get_only(client):
     assert client.post("/").status_code == 405
+
+
+def test_responses_are_gzipped_when_the_client_accepts_it(client, ors_call):
+    response = client.post("/api/route/", {"start": "Amarillo, TX", "finish": "Memphis, TN"},
+                           content_type="application/json", HTTP_ACCEPT_ENCODING="gzip")
+    assert response.status_code == 200
+    assert response["Content-Encoding"] == "gzip"

@@ -38,11 +38,23 @@ def test_directions_request_shape_and_result():
         route = ors.directions(CHICAGO, DALLAS)
     method, url = call.call_args.args
     assert (method, url) == ("POST", "https://api.heigit.org/openrouteservice/v2/directions/driving-hgv/geojson")
-    assert call.call_args.kwargs["json"] == {"coordinates": [[-87.63, 41.88], [-96.80, 32.78]]}
+    assert call.call_args.kwargs["json"] == {"coordinates": [[-87.63, 41.88], [-96.80, 32.78]], "instructions": False}
     assert call.call_args.kwargs["headers"] == {"Authorization": "test-key"}
     assert call.call_args.kwargs["timeout"] == 7
     assert route.coordinates == [[-87.63, 41.88], [-96.80, 32.78]]
     assert route.distance_miles == pytest.approx(967.37, abs=0.01)
+
+
+def test_route_coordinates_are_rounded_to_5_decimals():
+    body = route_body(coords=([-87.6312345678, 41.8812345678], [-96.8, 32.78]))
+    with mock.patch.object(ors.requests, "request", return_value=reply(body=body)):
+        assert ors.directions(CHICAGO, DALLAS).coordinates[0] == [-87.63123, 41.88123]
+
+
+def test_a_route_line_with_bad_points_is_an_upstream_error():
+    with mock.patch.object(ors.requests, "request", return_value=reply(body=route_body(coords=(["x"], [1, 2])))):
+        with pytest.raises(ors.OrsError):
+            ors.directions(CHICAGO, DALLAS)
 
 
 def test_timeout():

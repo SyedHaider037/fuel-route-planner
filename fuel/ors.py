@@ -127,7 +127,8 @@ def _fetch_route(start: Location, finish: Location) -> Route:
         "POST",
         DIRECTIONS_URL,
         "Directions",
-        json={"coordinates": [[start.lng, start.lat], [finish.lng, finish.lat]]},
+        # Turn-by-turn instructions are never used; elevation, extra_info and maneuvers are already off by default.
+        json={"coordinates": [[start.lng, start.lat], [finish.lng, finish.lat]], "instructions": False},
     )
     try:
         feature = body["features"][0]
@@ -137,4 +138,8 @@ def _fetch_route(start: Location, finish: Location) -> Route:
         raise OrsError("Directions response is missing the route.") from exc
     if not isinstance(coordinates, list) or len(coordinates) < 2:
         raise OrsError("Directions response has no route line.")
+    try:
+        coordinates = [[round(float(p[0]), 5), round(float(p[1]), 5)] for p in coordinates]  # 5 decimals is ~1 m
+    except (IndexError, TypeError, ValueError) as exc:
+        raise OrsError("Directions response has a bad route line.") from exc
     return Route(coordinates=coordinates, distance_miles=meters / METERS_PER_MILE)
