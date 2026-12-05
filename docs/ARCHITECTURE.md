@@ -46,7 +46,7 @@ Django project `config`, one app `fuel`.
 
 ## Coordinates: once, offline, from the Census places file
 
-- **Source:** the US Census Gazetteer places file (national, tab-separated, public domain). The columns used are `USPS` (state), `NAME`, `ALAND`, `INTPTLAT` and `INTPTLONG`. The raw file goes in `data/raw/`, which git ignores, and the README gives the download link.
+- **Source:** the US Census Gazetteer places file (2026 national file `2026_Gaz_place_national.txt`, pipe-delimited, public domain). The columns used are `USPS` (state), `NAME`, `ALAND`, `INTPTLAT` and `INTPTLONG`. The raw file goes in `data/raw/`, which git ignores, and the README gives the download link.
 - **Matching:** on normalised (city, state). Lowercase, remove punctuation, expand `st`, `ft` and `mt` to `saint`, `fort` and `mount`, and drop Census type words (city, town, village, borough, CDP). If two places in one state normalise to the same name, keep the one with the larger land area.
 - **Fallback:** `data/city_fallbacks.csv` is a short, hand-made list (`city,state,lat,lng`) for the truck-stop towns the Census file does not name, such as unincorporated places. It is checked after the Census match.
 - **Why offline:** geocoding 8,000 addresses through a free API would take thousands of calls and break free-tier limits, and the results would change from run to run. The Census file is free and has no rate limits, and the output is the same every time. The output is committed, so the API never needs the raw file.
