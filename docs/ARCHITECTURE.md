@@ -99,6 +99,18 @@ Dijkstra chooses a path through a graph. Here there is no path to choose: OpenRo
 
 **Caveat:** the plan does not count the detour from the route to a stop (up to twice the corridor; it is shown per stop as `detour_miles` and `detour_cost`, see REQUIREMENTS A7, because a fixed cost per visit breaks the greedy proof) and the error from using town centre points. Cost and range are therefore slightly optimistic. This is stated in the README.
 
+## Response layout
+
+`POST /api/route/` answers with `summary` first (distance, total gallons, total cost, number of fuel stops), then `start`, `finish`, the priced `start_tank`, the `fuel_stops`, `assumptions`, a `meta` block and `map_url`, and the large `route` line last, so the useful part is readable at a glance. `meta.ors_calls` is the real number of map-API calls this request made, counted in the client through a per-request context variable (0 when everything came from the cache, and then `cached` is true); `server_ms` is the server's time and `route_provider` names the service that drew the route.
+
+## Keyless fallback (OSRM)
+
+If `ORS_API_KEY` is empty, or the ORS directions call times out or fails with a 5xx, `ors.directions` asks the public OSRM demo server for the route instead, for points that are already resolved. It only does so while the request has made fewer than 3 map-API calls, so the call budget holds. Other ORS failures (4xx, quota, no route) are reported, not retried. The OSRM demo server uses a car profile and promises no uptime, so it is a fallback for demos only, and its routes are cached for 10 minutes instead of 24 hours.
+
+## Throttle
+
+DRF's `AnonRateThrottle` limits each client IP to `API_THROTTLE_RATE` (default 30 a minute); a bad value stops startup. Over the limit, the API answers 429 `THROTTLED` with a `Retry-After` header. Counts live in the per-process cache, and the client IP is `REMOTE_ADDR` (`NUM_PROXIES` is 0), so a forged `X-Forwarded-For` cannot dodge the limit.
+
 ## Key decisions
 
 | Decision | Reason |
@@ -111,9 +123,9 @@ Dijkstra chooses a path through a graph. Here there is no path to choose: OpenRo
 | numpy for the projection | Fast vectorised distances with one small dependency, and no GIS stack. |
 | Greedy planner as a pure function | It is optimal for a fixed route (see above), easy to test by hand, and has no Django imports. |
 | Django cache for geocodes and routes (24 h) | Repeated demo requests are instant and do not use up the free quota. |
-| DRF function view with one error shape `{"error": {code, message}}` | The same pattern as the earlier Spotter project. Clients handle every error the same way. |
+| DRF function view with one error shape `{"error": {code, message}}` | Clients handle every error the same way. |
 | Leaflet from a CDN, served by Django | The route appears on a map with no frontend build. |
-| Settings from environment variables (`.env` locally) | Keeps secrets out of git. The range, mpg, corridor and free starting tank can be changed without code edits. |
+| Settings from environment variables (`.env` locally) | Keeps secrets out of git. The range, mpg, corridor and request rate can be changed without code edits. The starting tank is not a setting: it is always priced as its own `start_tank` line (REQUIREMENTS A1). |
 
 ## Risks
 

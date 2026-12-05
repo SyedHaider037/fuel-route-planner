@@ -1,6 +1,6 @@
 # Fuel Route Planner API
 
-[![CI](https://github.com/SyedHaider037/spotter-fuel-route/actions/workflows/ci.yml/badge.svg)](https://github.com/SyedHaider037/spotter-fuel-route/actions/workflows/ci.yml)
+[![CI](https://github.com/SyedHaider037/fuel-route-planner/actions/workflows/ci.yml/badge.svg)](https://github.com/SyedHaider037/fuel-route-planner/actions/workflows/ci.yml)
 
 A Django REST API that takes a start and a finish location in the USA and returns:
 
@@ -22,10 +22,10 @@ python manage.py runserver
 
 Open http://127.0.0.1:8000/ for the map page, or `POST http://127.0.0.1:8000/api/route/`. Run the commands in the project folder after `git clone`.
 
-**Free OpenRouteService key (about 2 minutes).** Sign up at [account.heigit.org](https://account.heigit.org) and confirm your email. The dashboard then shows an API key on the free Standard plan. Paste it after `ORS_API_KEY=` in `.env` and restart the server. Without a key the app still runs: "City, ST" and "lat,lng" trips are routed by the [OSRM demo fallback](#keyless-fallback-osrm-demo-server), and only free-text addresses need the key.
+**OpenRouteService key.** Sign up at https://openrouteservice.org, open the dashboard, create a token, copy it, and put it in `.env` as `ORS_API_KEY`. Without a key the app still runs: "City, ST" and "lat,lng" trips are routed by the [OSRM demo fallback](#keyless-fallback-osrm-demo-server), and only free-text addresses need the key.
 
 - **Speed:** the first New York to Los Angeles request (2,793 miles) takes about 2–3 seconds, almost all of it the single routing call. A repeat takes about 0.1–0.2 s. The server's own work (finding stops along the route and planning the fuel) takes about 40 ms. Responses are gzipped: 125 KB on the wire for that trip.
-- **Docs:** [PRD](docs/PRD.md) · [Requirements](docs/REQUIREMENTS.md) · [Architecture](docs/ARCHITECTURE.md) · [Tasks](docs/TASKS.md) · [Loom script](docs/LOOM_SCRIPT.md)
+- **Docs:** [Requirements](docs/REQUIREMENTS.md) · [Architecture](docs/ARCHITECTURE.md)
 
 ---
 
@@ -59,8 +59,8 @@ POST /api/route/ {"start": "New York, NY", "finish": "Los Angeles, CA"}
 Requirements: Python 3.12 or newer (developed on 3.14). An OpenRouteService key is optional (see the quick start).
 
 ```cmd
-git clone https://github.com/SyedHaider037/spotter-fuel-route.git spotter-fuel-route
-cd spotter-fuel-route
+git clone https://github.com/SyedHaider037/fuel-route-planner.git
+cd fuel-route-planner
 py -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements-dev.txt
@@ -77,18 +77,9 @@ Then:
 - **API:** `POST http://127.0.0.1:8000/api/route/` (see below, or import the Postman collection).
 - **Tests:** `pytest` runs 372 tests offline (OpenRouteService and OSRM are mocked, so no key is needed). `ruff check .` lints, and `python manage.py check` runs Django's checks.
 
-### With Docker
-
-```cmd
-copy .env.example .env
-docker compose up --build
-```
-
-This serves the same app on port 8000 with gunicorn and DEBUG off.
-
 ### Settings (`.env`)
 
-Copy `.env.example` to `.env`. `.env` is ignored by git and never baked into the Docker image.
+Copy `.env.example` to `.env`. `.env` is ignored by git.
 
 | Variable | Purpose |
 |----------|---------|
@@ -233,6 +224,6 @@ fuel/
   templates/fuel/map.html
   tests/           372 tests, all offline
 data/              price list and the prepared, committed stop and place files
-docs/              PRD, requirements, architecture, tasks, Loom script
+docs/              requirements, architecture, map screenshot
 postman/           Postman collection
 ```

@@ -95,7 +95,7 @@
 - **T1.** All tests run offline: OpenRouteService is mocked and no API key is needed.
 - **T2. Data preparation:** a small CSV fixture covers trimming, both duplicate rules, keeping the lowest price, odd-price flagging, non-US rows, name normalisation, both Census files, the fallback file and the unplaced list. The geocoding command is tested with HTTP mocked: the state rule, the name rule, and stopping on a rate limit and resuming.
 - **T3. Stop index:** a synthetic route checks the corridor filter, the mile marker of each stop, and the order of the stops.
-- **T4. Fuel planner:** hand-calculated cases cover a trip under the range (no stops), a cheaper stop ahead (buy just enough), no cheaper stop ahead (fill up), a gap longer than the range (error), and the invariants: fuel stays between 0 and the range, total = the sum of the stop costs, and gallons bought = (distance − free starting fuel) / mpg.
+- **T4. Fuel planner:** hand-calculated cases cover a trip under the range (no stops), a cheaper stop ahead (buy just enough), no cheaper stop ahead (fill up), a gap longer than the range (error), and the invariants: fuel stays between 0 and the range, total = the sum of the stop costs, and gallons bought = (distance − the starting tank) / mpg (the starting tank is priced separately, A1).
 - **T5. Route client:** request shape, call count for "City, ST" input (1 call), cache hit (0 calls), timeout, HTTP error, no-route response, and malformed JSON.
 - **T6. API:** a happy path with the full response shape, and one test per error row in F12.
 - **T7.** `python manage.py check` and the tests pass in CI on every push.
